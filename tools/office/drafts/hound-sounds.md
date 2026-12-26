@@ -1,0 +1,11 @@
+# Sounds of the hound (js/office/fears/hound.js). It has no voice: no growl, no bark. Everything is claws, nose, cloth
+- hound_claw: one-shot, 0.06 s, 5 variants. One foot set down: two or three claws ticking on hard floor a few ms apart, a soft pad under them. Called for every step, at the foot; rate 0.76..0.9 on carpet (duller), 0.93..1.08 on lino, gain 0.3..1.3 by speed.
+- hound_sniff: one-shot, 0.7 s, 4 variants. Three or four quick wet breaths in through a long nose, then one short breath out. At the head, gain 0.75..1.4.
+- hound_snort: one-shot, 0.5 s, 3 variants. One hard breath out through the nose, a flutter at the end. It has noticed you, or has seen enough. rate 0.85..1, gain 0.7..0.9.
+- hound_scrape: one-shot, 1.1 s, 4 variants. Claws drawn down the foot of an office door three times: laminate, a rattle of the leaf in its frame. At the door, gain 0.7..1.3. Also heard through a shut door.
+- hound_dig: one-shot, 0.65 s, 3 variants. Claws gathering grip on the floor just before it springs, scrabble that stops dead. THE warning: must cut through everything and say from where. gain 0.7 (temper half full), 1.3 (it comes now).
+- hound_gallop: one-shot, 1.3 s, 2 variants. Eight to ten fast heavy footfalls with claws in groups of four, breath in the rhythm. gain 1.1..1.3.
+- hound_skid: one-shot, 0.7 s, 3 variants. Four feet braking: a long scratch falling in pitch, a last tick, silence. gain 0.8..1.2.
+- hound_teeth: one-shot, 0.5 s, 2 variants. Jaws closing on a sleeve: a dull clack, thick cloth pulled tight. No flesh. gain 1.1..1.3.
+- hound_paper: one-shot, 0.2 s, 4 variants. A paw in deep shredded paper. gain 0.2..0.65, with many steps at stage 3.
+- hound_breath: LOOP with a place (voice), about 4 s. Slow breath through a long nose, a faint whistle in it. Handle move/gain: 0.3 at rest .. 1.3 after a run.

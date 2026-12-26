@@ -5,11 +5,11 @@
 // For whoever judges it: G.director.log = [[seconds, what], ...]
 import * as THREE from 'three';
 import * as P from './plan.js';
-import { Blend } from './fears/blend.js';
+import { Blend, TRAITS, pairOf } from './fears/blend.js';
 import { Interview, honest, decide, written, order, FEARS, QUESTIONS } from './interview.js';
 const { clamp, ss, lerp } = P, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), key = k => `<kbd>${k}</kbd> `, rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)], HM = (h, m, s = 0) => h * 3600 + m * 60 + s, esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('vh.office.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('vh.office.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
-const MEM = { at: null, deaths: 0, used: new Set(), slip: false };                      // lives as long as the page
+const MEM = { at: null, deaths: 0, used: new Set(), slip: false };                      // lives as long as the page. What is worth more than that is in the store as `night`: the last checkpoint, for whoever closes the window and comes back
 
 const THINGS = ['plate', 'file', 'card'], NAME = { plate: 'Your name plate', file: 'Your file', card: 'The key card' }, PLACE = { plate: "Manager's office.", file: 'The archive, off the corridor.', card: 'Server room, through the archive.' };
 const FILE = { x: 7.3, y: 0.775, z: 8.62 }, HOOK = { x: 4.7, y: 1.42, z: 13.55 };               // desk 14 has your file, and the key to the server room hangs in the kitchen
@@ -121,7 +121,7 @@ export class OfficeDirector {
   // ---------- behind the title ----------
   // The dark floor from the corridor's end. A lamp a long way off believes that somebody moved. Every third time it is right.
   attract(dt, t) {
-    const { G } = this, W = G.world, c = G.camera, M = this.menu ||= { t: 0, next: 2.5, n: 0, on: null }; M.t += dt; if (!M.set) { M.set = 1; W.light('all', 0, { rate: 99 }); }
+    const { G } = this, W = G.world, c = G.camera, M = this.menu ||= { t: 0, next: 2.5, n: 0, on: null }; M.t += dt; if (!M.set) { M.set = 1; W.light('all', 0, { rate: 99 }); if (this.left()) { const [a, b] = ['play', 'restart'].map(i => document.getElementById(i)); if (a && b) { a.textContent = 'Continue'; b.hidden = false; } } }
     c.position.set(3.1, 1.46 + Math.sin(t * 0.7) * 0.006, 10.7); c.rotation.set(-0.045 + Math.sin(t * 0.31) * 0.006, -0.7 + Math.sin(t * 0.09) * 0.045, Math.sin(t * 0.4) * 0.004, 'YXZ'); c.updateMatrixWorld(); Object.assign(G.player.pos, { x: 3.1, z: 10.7, y: 0, level: 0 }); G.player.eye.copy(c.position);
     if ((M.next -= dt) < 0) { if (M.on) { W.light(M.on, 0, { rate: 16 }); M.last = M.on; M.on = null; M.next = M.n % 3 === 0 ? 2.2 : rnd(4, 8); this.at(0.5, () => { this.man.visible = false; }); } else { const z = M.n % 3 === 0 && M.n ? 'se' : ['ne', 'se', 'ne'][M.n % 3]; if (M.n % 3 === 2) { this.man.position.set(12.2, 0, 5.6); this.man.rotation.y = 2.5; this.man.visible = true; } M.n++; M.on = z; W.light(z, 1, { rate: 14, flicker: 0 }); M.next = rnd(4.5, 6); } }
     this.run(); G.beams.update(dt, t, G); W.update(dt, t, G); G.fx.fade = 0;
@@ -129,16 +129,20 @@ export class OfficeDirector {
   run() { for (const q of [...this.queue]) if (this.G.t >= q[0]) { const i = this.queue.indexOf(q); if (i < 0) continue; this.queue.splice(i, 1); q[1](); } }
 
   // ---------- where to start ----------
+  // a night that was left in the middle, unless the address asks for one of its own
+  left() { const q = new URLSearchParams(location.search), n = store.get('night', null); return ['cp', 'fear', 'second'].some(k => q.has(k)) || !n?.cp?.result || n0(n.cp.id) === undefined ? null : n; }
   begin(cp) {
+    const old = cp === 'start' && this.menu ? this.left() : null; if (old) { cp = old.cp; Object.assign(MEM, { at: null, slip: !!old.slip, used: new Set(old.used) }); }      // the button under the title, not `Start over`
     const { G } = this, W = G.world, p = G.player, q = new URLSearchParams(location.search).get('fear'), saved = cp && typeof cp === 'object' ? cp : null, id = saved ? saved.id : ['floor', 's1', 's2', 's3', 'exit'].includes(cp) ? cp : 'start'; const q2 = new URLSearchParams(location.search).get('second'); this.want = FEARS.includes(q) ? q : null; this.want2 = FEARS.includes(q2) ? q2 : null; this.menu = null; this.queue = []; this.man.visible = false; W.light('all', 0, { rate: 99 });
-    if (id !== 'start' && MEM.at === id && saved) MEM.deaths++; else MEM.deaths = 0; MEM.at = id; if (id === 'start') { MEM.used.clear(); MEM.slip = false; } this.used = new Set(MEM.used); this.mercy = Math.max(0.5, 1 - MEM.deaths * 0.13); G.ui.goal(''); G.ui.prompt(''); G.ui.kit(''); G.ui.say('', 0); G.fx.fade = 1; this.fadeTo = 0; this.stats.t0 = G.t - (saved?.length || 0); this.checkpoint = saved || (id === 'start' ? 'start' : { id });
+    if (id !== 'start' && MEM.at === id && saved) MEM.deaths++; else MEM.deaths = 0; MEM.at = id; if (old) MEM.deaths = old.deaths || 0; if (id === 'start') { MEM.used.clear(); MEM.slip = false; store.set('night', null); } else if (saved) this.save(); this.used = new Set(MEM.used); this.mercy = Math.max(0.5, 1 - MEM.deaths * 0.13); G.ui.goal(''); G.ui.prompt(''); G.ui.kit(''); G.ui.say('', 0); G.fx.fade = 1; this.fadeTo = 0; this.stats.t0 = G.t - (saved?.length || 0); this.checkpoint = saved || (id === 'start' ? 'start' : { id });
+    for (const n in G.audio.loops) G.audio.set(n, 0);                                    // the sound outlives the building: whatever hummed in the last night stops here
     G.audio.follow?.(false); G.audio.power?.(id === 'start' ? 1 : 0); G.audio.set('o_room', 0.6); G.audio.set('o_city', 0.4); G.audio.set('o_dread', 0);
     if (id === 'start') { this.phase('interview'); this.fadeRate = 0.7; const last = store.get('last', null); return this.talk.begin({ skip: last?.picks ? this.again(last) : null }); }
     this.result = saved?.result || this.made(this.want || 'dark'); if (saved) this.clock = saved.clock; else this.clock = { floor: HM(21, 46), s1: HM(21, 49), s2: HM(21, 53), s3: HM(21, 58), exit: HM(22, 0) }[id];
-    this.cast(); p.frozen = false; this.slipRead = MEM.slip && n0(id) === 1; p.hasTorch = p.torchOn = true; this.fear.start(); const n = n0(id); this.returned = n; for (let i = 1; i <= n; i++) this.fear.stage(i, true); this.mix(n); this.setPower(n + 1, true); this.post(); for (let i = 0; i < n; i++) this.took(THINGS[i]);
+    this.cast(); p.frozen = false; this.slipRead = MEM.slip && n0(id) === 1; p.hasTorch = p.torchOn = true; this.fear.start(); const n = n0(id); this.returned = n; for (let i = 1; i <= n; i++) this.fear.stage(i, true); this.mix(n); this.setPower(n + 1, true); this.post(); for (let i = 0; i < n; i++) { this.took(THINGS[i]); W.tray?.give?.(THINGS[i]); }
     if (n > 0) W.doors.archive.locked = false; if (n > 1) this.haveKey = n > 2; if (n > 2) this.openLast(true);
     if (id === 'floor') p.teleport({ x: 21.15, z: 18.3, yaw: 0 }); else if (id === 'exit') p.teleport({ x: 26.7, z: 16.1, yaw: -Math.PI / 2 }); else p.teleport({ x: 19.9, z: 3.4, yaw: Math.PI });
-    this.phase(id === 'exit' ? 's3' : id); this.step = 'fetch'; this.H = null; if (id === 'exit') this.enterExit(true); else { this.errand(); this.plan(MEM.deaths ? 6 : 0); if (this.slipRead) this.lampOver14(); }
+    this.phase(id === 'exit' ? 's3' : id); this.step = n < 3 ? 'fetch' : 'leave'; this.H = null; if (id === 'exit') this.enterExit(true); else { this.errand(); this.plan(MEM.deaths ? 6 : 0); if (this.slipRead) this.lampOver14(); }
     if (MEM.deaths > 1) this.at(3, () => this.say(this.fear.info.rule, 4));       // said plainly to whoever has not found it out
   }
   // the answers of the last time. The same fear until it has been faced; then the next one on the list
@@ -147,9 +151,12 @@ export class OfficeDirector {
   cast() { const L = this.G.aliens, by = n => L.find(a => a.name === n); this.fear = by(this.result.main) || L[0]; this.second = by(this.want2 || this.result.second); if (!this.second || this.second === this.fear) this.second = L.find(a => a !== this.fear); this.words = WORDS[this.fear.name]; this.words2 = WORDS[this.second.name]; this.blend = new Blend(this.G, this.fear, this.second); for (const a of L) a.onHurt = f => this.givenAway(f); this.mark(`fear ${this.fear.name}, then ${this.second?.name}`); }
   // Two fears in one night. From the second thing on the other one lives here too, and what hunts you takes after both
   mix(n) { const k = [0, 0, 0.5, 0.8][n]; this.blend.set([0, 0.25, 0.6, 1][n]); if (k) { this.second.second(k); this.mark(`second ${this.second.name} ${k}`); } this.mixed = k; }
+  // It has to be felt, and understood: the lamp jolts, the body too, something a long way off answers. The first time the rule is said again, and later only that it was heard
+  heard(f) { const q = this.fear.pos, p = this.p, d = Math.hypot(q.x - p.pos.x, q.z - p.pos.z), k = Math.min(d, 7) / (d || 1); p.kick(0.022, rnd(-0.012, 0.012), rnd(-0.01, 0.01)); this.sound('o_sting_small', { gain: 0.8 }); this.at(0.7, () => this.sound('duct_thump', { pos: V(p.pos.x + (q.x - p.pos.x) * k, 1.4, p.pos.z + (q.z - p.pos.z) * k), gain: 1.2 })); this.fault = Math.max(this.fault, 0.8); const n = this.hurts = (this.hurts || 0) + 1; this.at(0.9, () => this.say(n === 1 ? `${WORDS[f.name].rule.join(' ')}${f.name === 'tight' ? ` ${key('Space')}` : ''} You were heard.` : 'You were heard.', n === 1 ? 5 : 2.2)); }
   // whoever breaks the rule of the second is not killed for it: the first one hears where you are
-  givenAway(f) { if (this.dead || this.won || !this.mixed || this.G.t < (this.hurtT || 0)) return; this.hurtT = this.G.t + 6; this.mark('given away by ' + f.name); this.fear.hear(this.p.pos, 1); const H = this.H; if (!H || this.fear.facing) return; if (H.now[0] === 'hunt') { H.p = Math.min(1, H.p + 0.12 * this.mercy); H.t = Math.min(H.t, H.now[2] - 12); this.fear.hunt(H.p); } else if (!this.here('hr') && this.step !== 'wait') { H.list = [...H.list.slice(0, H.i + 1), ['hunt', 0.45 + 0.1 * this.returned, 26], ['quiet', 14], ...H.list.slice(H.i + 1)]; this.stepPace(); } }
-  keep(id) { const { result, clock } = this; this.checkpoint = { id, result, clock, length: this.G.t - this.stats.t0 }; MEM.used = new Set(this.used); if (MEM.at !== id) { MEM.at = null; MEM.deaths = 0; } this.mark('checkpoint ' + id); }
+  givenAway(f) { if (this.dead || this.won || !this.mixed || this.G.t < (this.hurtT || 0)) return; this.hurtT = this.G.t + 6; this.mark('given away by ' + f.name); this.heard(f); this.fear.hear(this.p.pos, 1); const H = this.H; if (!H || this.fear.facing) return; if (H.now[0] === 'hunt') { H.p = Math.min(1, H.p + 0.12 * this.mercy); H.t = Math.min(H.t, H.now[2] - 12); this.fear.hunt(H.p); } else if (!this.here('hr') && this.step !== 'wait') { H.list = [...H.list.slice(0, H.i + 1), ['hunt', 0.45 + 0.1 * this.returned, 26], ['quiet', 14], ...H.list.slice(H.i + 1)]; this.stepPace(); } }
+  save() { store.set('night', { cp: this.checkpoint, used: [...MEM.used], slip: MEM.slip, deaths: MEM.deaths }); }
+  keep(id) { const { result, clock } = this; this.checkpoint = { id, result, clock, length: this.G.t - this.stats.t0 }; MEM.used = new Set(this.used); if (MEM.at !== id) { MEM.at = null; MEM.deaths = 0; } this.save(); this.mark('checkpoint ' + id); }
 
   // ---------- after the interview ----------
   answered(r) {
@@ -172,11 +179,12 @@ export class OfficeDirector {
   }
 
   // ---------- doors, things, the tray ----------
+  // things are taken in the room they are in, not through its wall
   usable() {
-    const { W, p } = this, L = [], add = (x, y, z, r, text, fn, cos = 0.72) => { const d = Math.hypot(x - p.pos.x, z - p.pos.z); if (d < r) { const k = d < 0.5 ? 1 : this.dot(x, y, z); if (k > cos) L.push([k - d * 0.12, text, fn]); } };
+    const { W, p } = this, L = [], me = P.roomAt(p.pos.x, p.pos.z)?.id, add = (x, y, z, r, text, fn, cos = 0.72, thing = true) => { const d = Math.hypot(x - p.pos.x, z - p.pos.z); if (d < r && (!thing || P.roomAt(x, z)?.id === me)) { const k = d < 0.5 ? 1 : this.dot(x, y, z); if (k > cos) L.push([k - d * 0.12, text, fn]); } };
     for (const d of Object.values(W.doors)) {
       if (d.hidden || d.leave > this.G.t || d.kind === 'lift' || d.id === 'last' || d.id === 'out') continue; const inside = d.id === 'server' && p.pos.z > d.z, shut = d.locked && !(inside && this.returned >= 2);
-      add(d.x, Math.min(1.15, p.eye.y), d.z, 1.45, d.goal ? 'Close' : 'Open', () => { if (shut) { this.sound('door_handle', { pos: V(d.x, 1, d.z), gain: 0.9 }); if (d.twist) for (let i = 0; i <= 10; i++) this.at(i / 30, () => d.twist(Math.sin(i / 10 * Math.PI) * 0.6)); const two = this.returned === 2; this.say(two && d.id === 'back' ? 'Locked. The key hangs in the kitchen.' : two && d.id === 'server' ? 'Locked. It opens from the other side.' : 'Locked.', 2); return; } d.locked = false; d.set(d.goal ? 0 : 1); p.noise = Math.max(p.noise, 0.3); this.sound(d.goal ? 'door_office_open' : 'door_office_close', { pos: V(d.x, 1, d.z), gain: 0.8 }); });
+      add(d.x, Math.min(1.15, p.eye.y), d.z, 1.45, d.goal ? 'Close' : 'Open', () => { if (shut) { this.sound('door_handle', { pos: V(d.x, 1, d.z), gain: 0.9 }); if (d.twist) for (let i = 0; i <= 10; i++) this.at(i / 30, () => d.twist(Math.sin(i / 10 * Math.PI) * 0.6)); const two = this.returned === 2; this.say(two && d.id === 'back' ? 'Locked. The key hangs in the kitchen.' : two && d.id === 'server' ? 'Locked. It opens from the other side.' : 'Locked.', 2); return; } d.locked = false; d.set(d.goal ? 0 : 1); p.noise = Math.max(p.noise, 0.3); this.sound(d.goal ? 'door_office_open' : 'door_office_close', { pos: V(d.x, 1, d.z), gain: 0.8 }); }, 0.72, false);
     }
     const next = THINGS[this.returned], it = W.items[next]; if (this.returned === 1 && this.step === 'fetch' && !it?.taken && this.slip.m.visible) add(this.slip.at.x, this.slip.at.y, this.slip.at.z, 1.8, 'Read the slip', () => this.readSlip(), 0.85);
     if (this.returned === 2 && !this.haveKey && this.step === 'fetch') add(HOOK.x, HOOK.y, HOOK.z, 1.8, 'Take the key', () => this.takeKey(), 0.8);
@@ -184,21 +192,22 @@ export class OfficeDirector {
     if (this.carrying && W.tray) add(W.tray.pos.x, W.tray.pos.y, W.tray.pos.z, 1.8, 'Give it back', () => this.give(), 0.7);
     if (this.step === 'home' && !this.ride) add(22.35, 1.2, 18.95, 2.2, 'Call the lift', () => this.callLift(), 0.5);
     if (this.phone > 0) add(this.desk.x + 0.3, 0.8, this.desk.z - 0.5, 1.7, 'Answer it', () => this.pickUp(), 0.6);
+    for (const f of [this.fear, this.second]) { const o = f?.active && f.offer?.(); if (o) L.push(o); }                       // a fear may have something to put a hand on
     return L.sort((a, b) => b[0] - a[0])[0];
   }
   use() { const u = !this.p.frozen && !this.dead && this.usable(), I = this.G.input.pressed; this.prompt = u ? u[1] : ''; this.G.ui.prompt(u ? key('E') + u[1] : ''); if (u && I.has('KeyE')) { I.delete('KeyE'); u[2](); } }
   // your file is lent out. Whoever has it sits at desk 14
-  readSlip() { this.sound('paper', { gain: 0.8 }); this.say('Out. Lent to desk 14.', 4); this.mark('read the slip'); if (this.slipRead) return; this.slipRead = MEM.slip = true; this.lampOver14(); this.at(1.5, () => this.errand()); this.at(3, () => this.sound('chair_roll', { pos: V(FILE.x, 0.5, 9.2), gain: 1.3 })); this.turn([['quiet', 5], ['omen', 0.7], ['quiet', 6], ['hunt', 0.38, 38], ['quiet', 18]]); }
+  readSlip() { this.sound('paper', { gain: 0.8 }); this.say('Out. Lent to desk 14.', 4); this.mark('read the slip'); if (this.slipRead) return; this.slipRead = MEM.slip = true; if (typeof this.checkpoint === 'object') this.save(); this.lampOver14(); this.at(1.5, () => this.errand()); this.at(3, () => this.sound('chair_roll', { pos: V(FILE.x, 0.5, 9.2), gain: 1.3 })); this.turn([['quiet', 5], ['omen', 0.7], ['quiet', 6], ['hunt', 0.38, 38], ['quiet', 18]], true); }
   // one lamp stays on over it, whatever the others do
   lampOver14() { if (this.owned()) return; const l = this.W.lamps.filter(q => q.zone === 'sw').sort((a, b) => Math.hypot(a.x - FILE.x, a.z - FILE.z) - Math.hypot(b.x - FILE.x, b.z - FILE.z))[0]; this.keepOn = l.n; l.lost = l.weak = false; this.W.light(l.n, 0.9, { rate: 14 }); }
-  takeKey() { this.haveKey = true; this.key.key.visible = false; this.W.doors.back.locked = false; this.sound('take_item', { gain: 0.8, rate: 1.4 }); this.mark('took the key'); this.errand(); this.at(0.5, () => this.G.audio.hush(2.6)); this.turn([['quiet', 9], ['omen', 0.8], ['quiet', 4], ['hunt', 0.48, 45], ['quiet', 17], ['omen', 0.8]]); }
+  takeKey() { this.haveKey = true; this.key.key.visible = false; this.W.doors.back.locked = false; this.sound('take_item', { gain: 0.8, rate: 1.4 }); this.mark('took the key'); this.errand(); this.at(0.5, () => this.G.audio.hush(2.6)); this.turn([['quiet', 9], ['omen', 0.8], ['quiet', 4], ['hunt', 0.48, 45], ['quiet', 17], ['omen', 0.8]], true); }
   took(id) { const i = this.W.items[id]; if (!i) return; i.taken = true; if (i.take_) i.take_(); else if (i.mesh) i.mesh.visible = false; }
   take(it) {
     this.took(it.id); this.carrying = it.id; this.step = 'return'; this.sound('take_item', { gain: 0.9 }); this.mark('took ' + it.id); this.errand(); const n = this.returned;
     if (this.keepOn !== undefined) { const l = this.keepOn; this.keepOn = undefined; this.at(1.1, () => { if (this.owned()) return; this.W.light(l, 0, { rate: 40 }); this.sound('panel_die', { pos: V(FILE.x, 2.5, FILE.z), gain: 0.8 }); }); }
-    if (n === 0) this.turn([['quiet', 5], ['omen', 0.7], ['quiet', 16], ['omen', 0.8], ['quiet', 14]]);
-    else if (n === 1) { this.at(0.8, () => this.G.audio.hush(3)); this.guest(3.5); this.turn([['quiet', 9], ['hunt', 0.42, 45], ['quiet', 17], ['omen', 0.7], ['quiet', 6], ['hunt', 0.5, 40]]); }
-    else { this.at(0.6, () => this.G.audio.hush(2.5)); this.W.doors.server.locked = false; this.occ = { t: 0, s: 'set' }; this.turn([['quiet', 4], ['hunt', 0.62, 55], ['quiet', 13], ['omen', 0.9], ['quiet', 5], ['hunt', 0.7, 50]]); }
+    if (n === 0) this.turn([['quiet', 5], ['omen', 0.7], ['quiet', 16], ['omen', 0.8], ['quiet', 14]], true);
+    else if (n === 1) { this.at(0.8, () => this.G.audio.hush(3)); this.guest(3.5); this.turn([['quiet', 9], ['hunt', 0.42, 45], ['quiet', 17], ['omen', 0.7], ['quiet', 6], ['hunt', 0.5, 40]], true); }
+    else { this.at(0.6, () => this.G.audio.hush(2.5)); this.W.doors.server.locked = false; this.occ = { t: 0, s: 'set' }; this.turn([['quiet', 4], ['hunt', 0.62, 55], ['quiet', 13], ['omen', 0.9], ['quiet', 5], ['hunt', 0.7, 50]], true); }
   }
   give() {
     const W = this.W, id = this.carrying, n = ++this.returned; this.carrying = null; W.tray.give?.(id); this.sound('give_tray', { pos: W.tray.pos, gain: 1 }); this.mark('gave ' + id); this.fear.calm(); this.post(); this.phase('s' + n); this.step = 'wait'; this.goal(''); this.G.ui.kit(''); this.turn([['quiet', 30]]);
@@ -217,6 +226,7 @@ export class OfficeDirector {
     if (two) this.tally.write(`RETURNED: ${n} OF 3. PLEASE ALSO NOTE`, w2.rule, { size: 46, small: ['', ...fold(w.know, 34), ...A.slice(0, 2).flatMap(l => fold(l, 34))], foot: 'Kept for seven years' }).show(true, w2.rule.join(' ') + (this.second.name === 'tight' ? ` ${key('Space')}` : ''), 5.5);
     else this.tally.write('YOUR INTERVIEW', [`Returned: ${n} of 3`], { size: 40, small: [...A.flatMap(l => fold(l, 34)), '', ...(n ? fold(w.know, 34) : [])], foot: 'Kept for seven years' }).show(true, n ? w.know : A[0] || '', 4.5);
     this.slip.write('OUT', ['Desk 14'], { size: 62, small: ['Lent this evening'] }).show(!this.W.items.file?.taken && n < 2, ''); this.list.visible = n > 1;
+    if (this.fear.name === 'tight') this.sign.m.position.y = this.sign.at.y = 1.12;          // the ceiling comes down as far as the door, and would hang in front of it
     this.sign.write('', w.face, { size: 58 }).show(n > 2, w.face.join(' ') + (w.hint ? ` ${w.hint}` : ''), 5);
   }
   // what there is to say about you, all of it true
@@ -247,12 +257,13 @@ export class OfficeDirector {
   liftComes() { if (this.ride) return false; const q = V(23.55, 2, 19); this.W.doors.lift2.show?.('7'); this.sound('lift_ding', { pos: q, gain: 1.3 }); this.at(0.8, () => this.liftDoor(1, 'lift2')); this.at(9, () => { this.liftDoor(0, 'lift2'); }); this.at(11.5, () => this.sound('lift_groan', { pos: q, gain: 0.9 })); }
 
   // ---------- quiet and danger ----------
+  // on: a hunt that has only just begun does not end because something was picked up.
   // A turn is a list: ['quiet', secs], ['omen', how strong], ['hunt', pressure, secs at most]. When it is through, the phase's own turn begins again, a little worse
   plan(rest = 0) {
     const n = this.returned, B = { 0: [['quiet', 5], ['omen', 0.25], ['quiet', 14], ['omen', 0.45], ['quiet', 16], ['omen', 0.6]], 1: [['quiet', 7], ['omen', 0.6], ['quiet', 9], ['hunt', 0.32, 34], ['quiet', 19], ['omen', 0.6]], 2: [['quiet', 6], ['omen', 0.8], ['quiet', 7], ['hunt', 0.5, 42], ['quiet', 17], ['omen', 0.8]], 3: [['quiet', 3], ['hunt', 0.8, 75], ['quiet', 8]] }[n];
     this.turn([['quiet', B[0][1] + rest], ...B.slice(1)]);
   }
-  turn(list) { this.H = { list, i: -1, t: 0, now: null, round: 0 }; this.stepPace(); }
+  turn(list, on) { const h = this.H; if (on && h?.now[0] === 'hunt' && h.t < 16 && this.fear.state === 'hunt') list = [['hunt', h.now[1], 18], ['quiet', 9], ...list.slice(1)]; this.H = { list, i: -1, t: 0, now: null, round: 0 }; this.stepPace(); }
   stepPace() { const H = this.H; H.i++; H.t = 0; H.gone = 0; if (H.i >= H.list.length) { H.i = 0; H.round++; } H.now = H.list[H.i]; const [k, x] = H.now, f = this.fear; if (k === 'hunt') { H.p = clamp(x * this.mercy + H.round * 0.08, 0.1, 1); f.hunt(H.p); this.mark(`hunt ${H.p.toFixed(2)}`); } else { if (f.state === 'hunt') { f.calm(); this.mark('calm'); } } }
   pace(dt) {
     const H = this.H, f = this.fear; if (!H || !f?.active || f.facing || this.dead) return; const safe = this.here('hr') && this.returned < 3 && f.name !== 'none', [k, x, max] = H.now; H.t += dt;
@@ -306,7 +317,7 @@ export class OfficeDirector {
   }
   // Out. And then it is 21:41, the lamps are on, and you are sitting at your desk
   leave() {
-    const { G } = this, W = this.W, p = this.p; if (this.won) return; this.won = true; this.phase('out'); this.goal(''); G.ui.prompt(''); this.length = G.t - this.stats.t0; p.frozen = true; G.fx.fade = 1; this.fadeTo = 1; G.audio.hush(3.2); store.set('faced', [...new Set([...store.get('faced', []), this.fear.name])]); this.sound('door_office_close', { gain: 0.8 });
+    const { G } = this, W = this.W, p = this.p; if (this.won) return; this.won = true; this.phase('out'); this.goal(''); G.ui.prompt(''); this.length = G.t - this.stats.t0; p.frozen = true; G.fx.fade = 1; this.fadeTo = 1; G.audio.hush(3.2); store.set('night', null); store.set('faced', [...new Set([...store.get('faced', []), this.fear.name])]); this.sound('door_office_close', { gain: 0.8 });
     this.at(1.6, () => { this.fear.reset(); this.second.reset(); this.blend.reset(); G.beams.free('lift'); for (const d of Object.values(W.doors)) d.set(0, 99); W.lastDoor.hide(true); W.resetProps?.(); this.talk.turn14(2); for (const l of W.lamps) l.lost = l.weak = false; W.light('all', 1, { rate: 99 }); for (const z of ['exit', 'boss', 'archive', 'server', 'toilets', 'kitchen', 'lobby']) W.light(z, 0, { rate: 99 }); p.hasTorch = p.torchOn = false; p.stance = 'stand'; p.teleport({ ...P.START, yaw: 0 }); p.pitch = p.look.pitch = -0.13; this.clock = HM(21, 41, 7); this.epilogue = 1; const I = this.talk; I.wall = 0; I.lean = 1; I.show(['Thank you.', 'That took one minute.']); G.pipe.cut?.(); for (const n of ['o_dread', 'o_fear']) G.audio.set(n, 0); G.audio.set('o_room', 0.7); G.audio.follow?.(false); G.audio.power?.(1); G.audio.alive?.(1.5); });
     this.at(3.4, () => { this.fadeTo = 0; this.fadeRate = 0.9; }); this.at(9.5, () => this.talk.show(['Somebody else will', 'sit here on Monday.'])); this.at(14.6, () => { W.light('all', 0, { rate: 24 }); this.sound('panel_off', { gain: 1 }); this.sound('panel_off', { pos: V(4, 2.5, 8), gain: 1 }); }); this.at(16.6, () => { this.fadeTo = 1; this.fadeRate = 30; this.talk.light(0); this.sound('panel_off', { gain: 0.8 }); }); this.at(18, () => this.card(true));
   }
@@ -318,8 +329,9 @@ export class OfficeDirector {
   stamp() { const s = Math.floor(this.clock) % 86400, p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; }
   card(win) {
     const { G } = this, w = this.words, i = this.fear.info, el = document.getElementById('etext'); if (el) el.style.whiteSpace = 'pre-line'; G.audio.suspend?.();
-    if (win) { const m = Math.max(1, Math.round(this.length / 60)); return G.ui.end({ win: true, time: `Recording ends ${this.stamp()}. Length ${m} minutes.`, head: w.head, text: [...this.about().slice(0, 3), w.know, '', ...(i.faced ? [i.faced, ''] : []), w.end].join('\n') }); }
-    G.ui.end({ win: false, time: `Recording ends ${this.stamp()}`, head: i.caught.head && i.caught.head !== 'Caught' ? i.caught.head : 'Not returned', text: [i.caught.text || 'Your things were not collected.', this.G.phase === 'exit' ? i.face : i.rule].join('\n') });
+    if (win) { const two = pairOf(this.fear.name, this.second.name), m = Math.max(1, Math.round(this.length / 60)); return G.ui.end({ win: true, time: `Recording ends ${this.stamp()}. Length ${m} minute${m > 1 ? 's' : ''}.`, head: w.head, text: [...this.about().slice(0, 2), w.know, '', ...(i.faced ? [i.faced] : []), ...(two ? [`Summary: ${two.title}. ${two.line}`] : []), TRAITS[this.second.name]?.line || '', w.end].join('\n') }); }
+    const last = G.phase === 'exit';                            // in there the rule is the other way round, so what the fear says about being caught does not fit: `You stood still`, to somebody who walked
+    G.ui.end({ win: false, time: `Recording ends ${this.stamp()}`, head: last ? 'Almost out' : i.caught.head && i.caught.head !== 'Caught' ? i.caught.head : 'Not returned', text: last ? ['You did as you had done all night. Here it does not help.', i.face].join('\n') : [i.caught.text || 'Your things were not collected.', i.rule].join('\n') });
   }
 
   // ---------- every frame ----------
