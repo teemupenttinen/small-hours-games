@@ -18,21 +18,21 @@ export const FEARS = ['dark', 'eyes', 'small', 'deep', 'tight', 'hound', 'party'
 export const QUESTIONS = [
   { id: 'light', ask: 'When do you turn on the light in a room?', short: 'The light', say: [['Before I go in', { dark: 3 }], ['I say hello first', { call: 3 }], ['I count the furniture', { fake: 3 }], ['I leave it off', { eyes: 2, hound: 1 }]] },
   { id: 'seat', ask: 'Where do you sit in a meeting?', short: 'Your seat', say: [['Next to the door', { tight: 3 }], ['Where nobody sees me', { eyes: 3 }], ['Not by the window', { fall: 3 }], ['With my back to a wall', { hound: 3 }]] },
-  { id: 'hair', ask: 'There is a hair on your sleeve. It is not yours.', short: 'The hair', say: [['I check the other sleeve', { small: 3 }], ['I have it looked at', { doctor: 3 }], ['Somebody hugged me', { party: 3 }], ['I brush it off', { tight: 1, fall: 1, deep: 1 }]] },
-  { id: 'swim', ask: 'How far out do you swim?', short: 'Swimming', say: [['While I see the bottom', { deep: 3 }], ['Not after sunset', { dark: 2, deep: 1 }], ['Never on my own', { call: 3 }], ['As far as I can outswim', { hound: 3 }]] },
-  { id: 'lift', ask: 'The lift stops between floors. What is worst?', short: 'The lift', say: [['How near the walls are', { tight: 3 }], ['What is below it', { fall: 3 }], ['If the lamp goes out', { dark: 3 }], ['If the music goes on', { party: 3 }]] },
+  { id: 'hair', ask: 'There is a hair on your sleeve.\nIt is not yours.', short: 'The hair', say: [['I check the other sleeve', { small: 3 }], ['I have it looked at', { doctor: 3 }], ['Somebody hugged me', { party: 3 }], ['I brush it off', { tight: 1, fall: 1, deep: 1 }]] },
+  { id: 'swim', ask: 'You are out swimming.\nWhen do you turn back?', short: 'Swimming', say: [['When I lose the bottom', { deep: 3 }], ['When the sun goes', { dark: 2, deep: 1 }], ['When nobody is with me', { call: 3 }], ['When something keeps up', { hound: 3 }]] },
+  { id: 'lift', ask: 'The lift stops between floors.\nWhat is worst?', short: 'The lift', say: [['Sharing the air', { tight: 3 }], ['What is under the carpet', { fall: 3 }], ['If the lamp stops too', { dark: 3 }], ['If the music goes on', { party: 3 }]] },
   { id: 'tiles', ask: 'What is above the ceiling tiles?', short: 'The ceiling', say: [['Pipes', { deep: 3 }], ['A nest', { small: 3 }], ['Room to crawl', { tight: 2 }], ['A camera', { eyes: 3 }]] },
-  { id: 'party', ask: 'What do you avoid at the summer party?', short: 'The party', say: [['Whoever is in the costume', { party: 3 }], ['The dog', { hound: 3 }], ['The balcony', { fall: 3 }], ['Being asked how I feel', { doctor: 3 }]] },
-  { id: 'three', ask: 'You wake at three. What do you check?', short: 'Three in the morning', say: [['My pulse', { doctor: 3 }], ['The sheets', { small: 3 }], ['The coat on the chair', { fake: 3 }], ['The telephone', { call: 3 }]] },
+  { id: 'party', ask: 'What do you avoid at the summer party?', short: 'The party', say: [['Whoever smiles longest', { party: 3 }], ['The running games', { hound: 3 }], ['The nice view', { fall: 3 }], ['Being asked how I feel', { doctor: 3 }]] },
+  { id: 'three', ask: 'You wake at three.\nWhat do you check?', short: 'Three in the morning', say: [['My pulse', { doctor: 3 }], ['The sheets', { small: 3 }], ['The coat on the chair', { fake: 3 }], ['The telephone', { call: 3 }]] },
   { id: 'refuse', ask: 'You may refuse one of these.', short: 'What you refused', refuse: true },
-  { id: 'desk', ask: 'Who is sitting at desk 14?', short: 'Desk 14', say: [['Nobody', { call: 1, tight: 1, deep: 1 }, 'Nobody now'], ['It is too dark to see', { dark: 3 }, 'You were seen'], ['I would rather not look', { eyes: 3 }, 'That was right'], ['That is only a coat', { fake: 3 }, 'It was a coat']] },
+  { id: 'desk', ask: 'Who is sitting at desk 14?', short: 'Desk 14', say: [['Nobody', { call: 2, fall: 1 }, 'Nobody now'], ['It is too dark to see', { dark: 3 }, 'You were seen'], ['I would rather not look', { eyes: 3 }, 'That was right'], ['That is only a coat', { fake: 3 }, 'It was a coat']] },
   { id: 'hear', ask: 'What do you hear now?', short: 'What you heard', say: [['Water', { deep: 3 }], ['Something small', { small: 3 }], ['Breathing', { tight: 3 }], ['Wheels', { doctor: 3 }]] },
 ];
-const REFUSE = { dark: 'A stair with no lamp', eyes: 'A room that goes quiet', small: 'A bed that moves', deep: 'A lake at night', tight: 'A crawl space', hound: 'Steps that keep pace', party: 'A man in a costume', doctor: 'An appointment', fake: 'A chair you do not know', call: 'A call from your own number', fall: 'A balcony with no rail' };
+const REFUSE = { dark: 'A switch that does nothing', eyes: 'A room that goes quiet', small: 'A bed that moves', deep: 'A bath with no bottom', tight: 'A desk in a cupboard', hound: 'Steps that keep pace', party: 'A surprise party', doctor: 'An appointment', fake: 'A chair you do not know', call: 'A call from your own number', fall: 'A glass floor' };
 const FIXED = QUESTIONS.filter(q => q.say);
 // how somebody who answers by throwing dice would score: each fear is judged against that, so none has a head start
 const BASE = Object.fromEntries(FEARS.map(f => { let m = 0, v = 0; for (const q of FIXED) { const w = q.say.map(a => a[1][f] || 0), a = w.reduce((s, x) => s + x, 0) / w.length; m += a; v += w.reduce((s, x) => s + (x - a) ** 2, 0) / w.length; } return [f, { m, sd: Math.sqrt(v) }]; }));
-const TILT = { doctor: 0.09, small: 0.12, party: -0.06, hound: -0.05, tight: 0.03 };        // the last few per cent, measured
+const TILT = { doctor: 0.09, small: 0.05, party: 0.04, hound: -0.05, tight: 0.03 };        // the last few per cent, measured
 // picks: { light: 0, seat: 2, ..., refuse: 'deep' }. extra: what behaviour adds, in the same measure. A question not reached yet counts as an average answer
 export function scores(picks, extra = {}) {
   const s = {}; for (const f of FEARS) { let r = 0; for (const q of FIXED) { const i = picks[q.id]; r += i === undefined ? q.say.reduce((n, a) => n + (a[1][f] || 0), 0) / q.say.length : q.say[i][1][f] || 0; } s[f] = (r - BASE[f].m) / BASE[f].sd + (TILT[f] || 0) + (picks.refuse === f ? 1 : 0) + clamp(extra[f] || 0, 0, 0.9); } return s;
@@ -41,8 +41,8 @@ export const order = s => [...FEARS].sort((a, b) => s[b] - s[a]);
 export const offered = (picks, extra) => { const o = order(scores(picks, extra)).slice(0, 4); return FEARS.filter(f => o.includes(f)); };
 export function decide(picks, extra) { const s = scores(picks, extra), o = order(s); return { main: o[0], second: o[1], scores: s }; }
 // the answers of somebody who is afraid of just this: for the checkpoints that begin after the interview, and for the tests
-export function honest(f) { const picks = {}; for (const q of FIXED) { let b = 0; q.say.forEach((a, i) => { if ((a[1][f] || 0) > (q.say[b][1][f] || 0)) b = i; }); picks[q.id] = b; } picks.refuse = f; return picks; }
-export const written = (picks, how = {}) => QUESTIONS.map(q => ({ id: q.id, short: q.short, ask: q.ask, say: q.refuse ? REFUSE[picks.refuse] : q.say[picks[q.id] ?? 0][0], secs: 5, first: null, ...how[q.id] }));
+export function honest(f) { const picks = {}; for (const [n, q] of FIXED.entries()) { let b = (n + FEARS.indexOf(f) * 3) % q.say.length; q.say.forEach((a, i) => { if ((a[1][f] || 0) > (q.say[b][1][f] || 0)) b = i; }); picks[q.id] = b; } picks.refuse = f; return picks; }
+export const written = (picks, how = {}) => QUESTIONS.map(q => ({ id: q.id, short: q.short, ask: q.ask.replace('\n', ' '), say: q.refuse ? REFUSE[picks.refuse] : q.say[picks[q.id] ?? 0][0], secs: 5, first: null, ...how[q.id] }));
 
 // what it says it has found, and never the word for it
 const FOUND = { dark: ['You leave a lamp on.', 'We have made a note of the switch.'], eyes: ['You felt that, on the back of your neck.', 'So did they.'], small: ['You are scratching your arm.', 'You have been for a while.'], deep: ['You like to see the bottom.', 'There will not be one.'], tight: ['You are breathing faster.', 'We counted.'],
@@ -51,6 +51,8 @@ const FOUND = { dark: ['You leave a lamp on.', 'We have made a note of the switc
 // ---------- the glass ----------
 const CW = 1024, CH = 650, ROW = 86, TOP = 278, FONT = '"Helvetica Neue",Helvetica,Arial,sans-serif', PAPER = '#c3cbc6', INK = '#10181a';
 const START = P.START, SC = P.SCREEN, LEAN = 0.37;
+
+const HOW = 'Look at an answer.<small><kbd>W</kbd> <kbd>S</kbd> will do too</small>';
 
 export class Interview {
   constructor(G, director) {
@@ -79,7 +81,7 @@ export class Interview {
   show(lines, o = {}) { this.say(lines, { secs: 1e9, ...o }); this.glowTo = 1; }
   next() {
     this.n++; const q = this.q = QUESTIONS[this.n]; if (!q) return this.finish();
-    this.options = q.refuse ? offered(this.picks, this.behaviour()).map(f => [REFUSE[f], f]) : q.say; this.mode = 'ask'; this.T = 0; this.typed = 0; this.full = q.ask.length; this.sel = -1; this.first = null; this.hover = {}; this.dirty = true; this.behind(q.id);
+    this.options = q.refuse ? offered(this.picks, this.behaviour()).map(f => [REFUSE[f], f]) : q.say; this.mode = 'ask'; this.open = false; this.T = 0; this.typed = 0; this.full = q.ask.length; this.sel = -1; this.first = null; this.hover = {}; this.moved = 0; this.tap = false; this.waited = 0; this.dirty = true; this.behind(q.id);
   }
   // ---------- what goes on behind you ----------
   behind(id) {
@@ -100,7 +102,7 @@ export class Interview {
   napping(dt) {
     const N = this.nap, p = this.G.player; if (!N) return; N.t += dt; N.turn += Math.abs(wrap(p.yaw - N.yaw)); N.yaw = p.yaw;
     if (N.turn > 0.5 && N.t > 0.5) { this.zone('ne', true, 1.1); if (N.t < 3) this.extra.dark = (this.extra.dark || 0) + 0.35; this.note({ k: 'lamp', secs: N.t }); this.nap = null; if (N.other) this.zone('se', false, 0.8); }
-    else if (N.t > 8 && !N.other) { N.other = true; this.zone('se', true, 1); this.sound('chair_creak', { pos: this.d14(), gain: 0.45 }); this.note({ k: 'still' }); }
+    else if (N.t > 8 && !N.other) { N.other = true; this.zone('se', true, 1); this.sound('chair_creak', { pos: this.d14(), gain: 0.45 }); this.extra.call = (this.extra.call || 0) + 0.35; this.note({ k: 'still' }); }
     else if (N.t > 15) { this.zone('se', false, 0.8); this.at(1, () => this.zone('ne', true, 1.1)); this.nap = null; }
   }
 
@@ -113,15 +115,20 @@ export class Interview {
     let d = 0; if (hit('KeyW', 'ArrowUp')) d = -1; if (hit('KeyS', 'ArrowDown')) d = 1; if (st !== (this.stick || 0)) { this.stick = st; if (st) { d = -st; this.stickT = 0.4; } } else if (st && (this.stickT -= dt) < 0) { d = -st; this.stickT = 0.22; }
     if (Math.abs(I.dx) + Math.abs(I.dy) > 1.5) this.byKey = Math.max(0, this.byKey - dt * 5); const g = this.gaze();
     if (d) { this.byKey = 1; this.pick(this.sel < 0 ? (d > 0 ? 0 : n - 1) : clamp(this.sel + d, 0, n - 1)); } else if (this.byKey <= 0 && g !== null && g >= 0) this.pick(g);
-    // an answer that was all but given: rested on for long, once everything has been read
-    if (this.sel >= 0 && this.T > 1.4 + n * 0.4) { this.hover[this.sel] = (this.hover[this.sel] || 0) + dt; if (this.hover[this.sel] > 1.5 && this.first === null) this.first = this.sel; }
+    // an answer that was all but given: chosen by moving to it (not the row the eyes happened to be on), and rested on for long once everything has been read
+    if (d) this.moved = 99; else this.moved += Math.abs(I.dx) + Math.abs(I.dy); if (this.sel >= 0 && this.moved > 25 && this.T > 1.4 + n * 0.4) { this.hover[this.sel] = (this.hover[this.sel] || 0) + dt; if (this.hover[this.sel] > 1.5 && this.first === null) this.first = this.sel; }
     for (let i = 0; i < n; i++) if (hit('Digit' + (i + 1), 'Numpad' + (i + 1))) { this.pick(i); return this.answer(i); }
-    if (this.T > 0.3 && this.sel >= 0 && (g !== null || this.byKey > 0) && hit('KeyE', 'Enter', 'Mouse')) this.answer(this.sel);
+    if (this.sel < 0 && hit('KeyE', 'Enter')) { this.byKey = 1; return this.pick(0); }      // chosen nothing yet: the first press takes hold of the first answer
+    if (this.T > 0.3 && this.sel >= 0 && (g !== null || this.byKey > 0) && (hit('Enter', 'Mouse') || this.tapped(hit('KeyE')))) this.answer(this.sel);
+    // nobody answers: somebody behind you grows impatient, and the way to answer is said again
+    if (this.T > 30 + this.waited * 45) { this.waited++; this.sound('chair_creak', { pos: this.d14(), gain: 0.3 }); if (this.n < 9) this.help(HOW); }
   }
+  // while the old answers are on offer E is also held down for them: then it answers when it is let go
+  tapped(hit) { if (!this.skip) return hit; if (hit) this.tap = true; if (!this.tap || this.G.input.keys.has('KeyE')) return false; this.tap = false; return true; }
   note(o) { this.notes.push(o); }
   answer(i) {
     const q = this.q, o = this.options[i], secs = this.askT; this.sel = i; this.picks[q.id] = q.refuse ? o[1] : i; const first = this.first !== null && this.first !== i ? this.options[this.first] : null;
-    this.answers[q.id] = { secs, first: first?.[0] || null }; if (first && !q.refuse) { for (const f in first[1]) this.extra[f] = (this.extra[f] || 0) + first[1][f] * 0.1; } if (first) this.note({ k: 'changed', q: q.id, short: q.short, from: first[0], to: o[0] }); if (secs > 12) this.note({ k: 'slow', q: q.id, short: q.short, secs });
+    this.answers[q.id] = { secs, first: first?.[0] || null }; if (first && !q.refuse) { for (const f in first[1]) this.extra[f] = (this.extra[f] || 0) + first[1][f] * 0.1; } if (first) this.note({ k: 'changed', q: q.id, short: q.short, from: first[0], to: o[0] }); if (secs > 12) this.extra.doctor = Math.min(0.36, (this.extra.doctor || 0) + 0.12), this.note({ k: 'slow', q: q.id, short: q.short, secs });
     this.mode = 'taken'; this.T = 0; this.dirty = true; this.sound('beep_soft', { pos: this.eyeAt(), gain: 0.55 });
   }
   // the form has something to say now and then. Three times at most, and only what is true
@@ -146,7 +153,7 @@ export class Interview {
   editing(dt) { const E = this.edit; if ((E.w -= dt) > 0) return; if (E.back) { E.n--; E.w = 0.045; if (E.n <= 0) { E.back = false; E.w = 0.7; } } else if (E.n < E.to.length) { E.n++; E.w = 0.07 + Math.random() * 0.09; this.sound('type', { pos: this.eyeAt(), gain: 0.4 }); } else if (!E.end) { E.end = true; E.w = 1.9; } else this.next(); this.dirty = true; }
 
   finish() {
-    const x = this.behaviour(), r = decide(this.picks, x); this.result = { ...r, answers: written(this.picks, this.answers), notes: this.notes, looks: this.back.n, picks: { ...this.picks } }; const b = this.back.n; if (b) this.note({ k: 'back', n: b }); else this.note({ k: 'never' }); if (this.seen.window > 6) this.note({ k: 'window' }); if (this.air > 4) this.note({ k: 'air', secs: this.air });
+    const x = this.extra = this.behaviour(), r = decide(this.picks, x); this.result = { ...r, answers: written(this.picks, this.answers), notes: this.notes, looks: this.back.n, picks: { ...this.picks } }; const b = this.back.n; if (b) this.note({ k: 'back', n: b }); else this.note({ k: 'never' }); if (this.seen.window > 6) this.note({ k: 'window' }); if (this.air > 4) this.note({ k: 'air', secs: this.air });
     const w = this.director.want; if (w && w !== r.main) { r.second = r.main; this.result.second = r.main; this.result.main = w; } this.close(FOUND[this.result.main]);
   }
   close(found) {
@@ -162,7 +169,7 @@ export class Interview {
   help(text) { if (text !== this.helped) { this.helped = text; this.G.ui.goal(text); } }      // up in the corner, off the screen's words
 
   // ---------- how you behave ----------
-  behaviour() { const x = { ...this.extra }, add = (f, v) => { x[f] = (x[f] || 0) + Math.min(0.6, v); }; add('eyes', this.back.n * 0.1); add('hound', this.back.quick * 0.12); add('small', this.seen.ceiling * 0.06); add('tight', this.seen.window * 0.02); add('fall', this.seen.window * 0.02); add('deep', this.air * 0.08); add('fake', this.back.secs * 0.02); return x; }
+  behaviour() { const x = { ...this.extra }, add = (f, v) => { x[f] = (x[f] || 0) + Math.min(0.6, v); }; add('eyes', this.back.n * 0.14); add('hound', this.back.quick * 0.2); add('small', this.seen.ceiling * 0.09); add('tight', this.seen.window * 0.03); add('fall', this.seen.window * 0.04); add('deep', this.air * 0.1); add('fake', this.back.secs * 0.04); return x; }
   watch(dt) {
     const { player: p, input: I } = this.G, y = Math.abs(wrap(p.yaw)), B = this.back; if (y > 1.9) { B.secs += dt; if (!B.was) { B.was = true; B.n++; if ((p.turn || 0) ** 2 > 9) B.quick++; } } else if (y < 1.2) B.was = false;
     if (p.pitch > 0.55) this.seen.ceiling += dt; else if (y < 1.9 && p.pitch > 0.08 && p.pitch < 0.55) this.seen.window += dt;
@@ -189,7 +196,7 @@ export class Interview {
     else if (this.mode === 'edit') this.editing(dt);
     // the first time nobody can leave
     if (this.skip && this.mode !== 'idle') { if (this.n < 1) { const e = G.input.keys.has('KeyE'); this.help('<kbd>E</kbd> hold to keep your old answers'); this.skipT = e || G.pad?.active && G.pad.was[0] > 0.5 ? this.skipT + dt : 0; if (this.skipT > 0.9) this.jump(); } else { this.skip = null; this.help(''); } }
-    else if (this.n === 0 && this.mode === 'ask' && this.open) this.help(this.sel < 0 ? 'Look at an answer.' : '<kbd>E</kbd> answer'); else if (this.n === 1) this.help('');
+    else if (this.n === 0 && this.mode === 'ask' && this.open) this.help(this.sel < 0 ? HOW : '<kbd>E</kbd> answer'); else if (this.n === 0 || !this.waited) this.help('');
     if (this.dirty && this.mode !== 'mirror') this.paint();
   }
 
@@ -203,7 +210,7 @@ export class Interview {
       g.font = `600 76px ${FONT}`; const all = this.lines.join('\n').slice(0, Math.floor(this.typed)).split('\n'); all.forEach((l, i) => { let f = 76; g.font = `600 ${f}px ${FONT}`; while (g.measureText(this.lines[i]).width > CW - 90 && f > 44) g.font = `600 ${--f}px ${FONT}`; g.fillText(l, 48, 250 + i * 98 - (this.lines.length > 2 ? 60 : 0)); });
       if (this.small && this.typed >= this.full) { g.font = `400 44px ${FONT}`; g.fillStyle = '#3a4648'; g.fillText(this.small, 50, 250 + this.lines.length * 98); }
     } else if (this.q) {
-      g.font = `600 62px ${FONT}`; const L = this.wrapText(this.q.ask, CW - 84); let left = Math.floor(this.typed); L.forEach((l, i) => { g.fillText(l.slice(0, Math.max(0, left)), 42, 138 + i * 72); left -= l.length + 1; });
+      g.font = `600 62px ${FONT}`; const L = this.q.ask.split('\n').flatMap(s => this.wrapText(s, CW - 84)); let left = Math.floor(this.typed); L.forEach((l, i) => { g.fillText(l.slice(0, Math.max(0, left)), 42, 138 + i * 72); left -= l.length + 1; });
       if (this.typed >= this.full) this.options.forEach((o, i) => {
         const y = TOP + i * ROW, on = i === this.sel, gone = (this.mode === 'taken' || this.mode === 'edit') && !on; g.fillStyle = on ? '#152124' : '#b2bcb6'; if (!gone) { g.beginPath(); g.roundRect ? g.roundRect(34, y + 4, CW - 68, ROW - 10, 8) : g.rect(34, y + 4, CW - 68, ROW - 10); g.fill(); }
         g.fillStyle = on ? '#eef3ef' : gone ? '#98a39d' : INK; g.font = `500 48px ${FONT}`; const E = this.edit, txt = this.mode === 'edit' && on ? (E.back ? E.from : E.to).slice(0, E.n) + '|' : o[0]; g.fillText(txt, 62, y + 57);
