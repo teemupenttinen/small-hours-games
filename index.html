@@ -45,6 +45,7 @@ details{margin-bottom:8px}summary{cursor:pointer;padding:8px 0;font-size:15px;co
 .set{display:grid;grid-template-columns:auto 190px;gap:12px 18px;align-items:center;justify-content:start;font-size:15px;padding:6px 0 12px}
 select,input[type=range]{width:100%}select{font:16px var(--sans);min-height:40px;background:#111;color:var(--ink);border:1px solid #fff5;border-radius:3px;padding:0 8px}
 input{accent-color:#eef1ec}
+.sheet .tips{position:fixed;right:clamp(24px,6vw,84px);bottom:clamp(20px,4vw,48px);margin:0;font-size:15px}.tips span+span{margin-left:20px}
 .sheet .note{font-size:14px;color:var(--dim);margin:0}
 #end>div:last-child{margin-bottom:auto;position:relative}#still{position:fixed;inset:-4%;margin:0!important;max-width:none!important;background:#000 center/cover;filter:grayscale(.75) contrast(1.15) brightness(1.5);animation:creep 40s linear forwards}#still::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#000d 0%,#0007 36%,#0000 66%)}@keyframes creep{to{transform:scale(1.22)}}@media(prefers-reduced-motion:reduce){#still{animation:none}}#end{background:#000;transition:opacity 1.2s}
 #end time{display:block;font:500 16px/1.4 var(--osd);color:var(--dim);margin-bottom:16px}
@@ -93,12 +94,14 @@ input{accent-color:#eef1ec}
     <label for="rumble">Controller vibration</label><input id="rumble" type="checkbox" style="width:22px;height:22px">
     <label for="invert">Controller: up looks down</label><input id="invert" type="checkbox" style="width:22px;height:22px">
   </div></details>
+  <p class="tips byPad"><span><kbd class="p">✕</kbd><kbd class="x">A</kbd>Choose</span><span><kbd class="p">○</kbd><kbd class="x">B</kbd>Back</span></p>
   <p class="note">Contains flashing lights and sudden loud sounds. Wear headphones. Needs a keyboard and mouse, or a game controller such as the PS5's: connect it and press a button.</p>
 </div></section>
 
 <section class="sheet" id="end" hidden><div id="still"></div><div>
   <time id="etime"></time><h2 id="ehead"></h2><p id="etext"></p>
   <div class="row"><button id="again">Try again</button><button id="tomenu" class="alt">Start over</button></div>
+  <p class="tips byPad"><span><kbd class="p">✕</kbd><kbd class="x">A</kbd>Choose</span></p>
 </div></section>
 <script type="module" src="js/main.js"></script>
 </body>

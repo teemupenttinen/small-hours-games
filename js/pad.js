@@ -33,7 +33,7 @@ export class Pad {
     const p = this.find(); if (!p) { this.was = []; return; } const { b, L, R } = this.read(p), was = this.was, hit = i => b[i] > 0.5 && !(was[i] > 0.5);
     this.p = p; if (!this.active && (b.some((x, i) => x > 0.5 && !(was[i] > 0.5)) || Math.hypot(...L) > 0.5 || Math.hypot(...R) > 0.5)) this.enter(p);
     this.was = b; if (!this.active) return;
-    if (playing) this.play(dt, b, L, R, hit); else { this.let(); this.menu(dt, b, L, hit); }
+    if (playing) this.play(dt, b, L, R, hit); else { this.let(); this.menu(dt, b, L, R, hit); }
   }
   play(dt, b, L, R, hit) {
     const { G } = this, I = G.input, press = (i, k) => { if (hit(i)) I.pressed.add(k); };
@@ -57,15 +57,36 @@ export class Pad {
   }
   shake(strong, weak, ms) { try { const a = this.p?.vibrationActuator; if (a?.playEffect) a.playEffect('dual-rumble', { startDelay: 0, duration: ms, strongMagnitude: clamp(strong), weakMagnitude: clamp(weak) })?.catch?.(() => {}); else this.p?.hapticActuators?.[0]?.pulse?.(clamp(strong), ms); } catch { /* no motors */ } }
 
-  menu(dt, b, L, hit) {
-    const sheet = [...document.querySelectorAll('.sheet')].find(s => !s.hidden); if (!sheet) return; const all = [...sheet.querySelectorAll('button,summary,input,select')].filter(e => !e.disabled && e.offsetParent !== null); if (!all.length) return;
-    let at = all.indexOf(document.activeElement); const dir = (x, y) => { this.hold = this.axis === x + y * 2 ? this.hold - dt : 0; const go = this.hold <= 0; if (go) this.hold = this.axis === x + y * 2 ? 0.13 : 0.42; this.axis = x + y * 2; return go; };
-    const x = (b[B.right] > 0.5 || L[0] > 0.6 ? 1 : 0) - (b[B.left] > 0.5 || L[0] < -0.6 ? 1 : 0), y = (b[B.down] > 0.5 || L[1] > 0.6 ? 1 : 0) - (b[B.up] > 0.5 || L[1] < -0.6 ? 1 : 0), e = all[at];
-    if (at < 0) all[0].focus(); if (!x && !y) { this.axis = 0; this.hold = 0; } else if (dir(x, y)) {
-      if (x && e?.type === 'range') { const n = (e.max - e.min) / 20; e.value = +e.value + x * n; e.dispatchEvent(new Event('input')); }
-      else if (x && e?.tagName === 'SELECT') { const i = clamp(e.selectedIndex + x, 0, e.options.length - 1); if (i !== e.selectedIndex) { e.selectedIndex = i; e.dispatchEvent(new Event('change')); } }
-      else { const n = all[clamp((at < 0 ? 0 : at) + (y || x), 0, all.length - 1)]; n.focus(); n.scrollIntoView({ block: 'nearest' }); } }
-    if (hit(B.use)) { const f = all.includes(document.activeElement) ? document.activeElement : all[0]; if (f.tagName !== 'SELECT' && f.type !== 'range') f.click(); }
-    if (hit(B.options) || hit(B.crouch)) this.on.back();
+  // Menus: up and down go from row to row and round again at the ends, left and right along a row or through a setting's values.
+  menu(dt, b, L, R, hit) {
+    const sheet = [...document.querySelectorAll('.sheet')].find(s => !s.hidden); if (!sheet) return;
+    if (R[1]) sheet.scrollTop += R[1] * 900 * dt;     // the list of controls can be longer than the screen
+    const all = [...sheet.querySelectorAll('button,summary,input,select')].filter(e => !e.disabled && e.offsetParent !== null && (e.tagName === 'SUMMARY' || !e.closest('details:not([open])'))); if (!all.length) return;
+    let e = document.activeElement; const fresh = !all.includes(e); if (fresh) this.go(sheet, all, e = all[0]);
+    const flat = Math.abs(L[0]) > Math.abs(L[1]), on = (i, v) => b[i] > 0.5 || v > 0.6;
+    const y = on(B.down, flat ? 0 : L[1]) - on(B.up, flat ? 0 : -L[1]), x = y ? 0 : on(B.right, flat ? L[0] : 0) - on(B.left, flat ? -L[0] : 0), way = x + y * 2, held = way && way === this.axis;
+    this.axis = way; if (!way) this.hold = 0; else if (!held) this.hold = 0.42; else if ((this.hold -= dt) <= 0) this.hold = 0.13; else return this.choose(sheet, e, hit);
+    if (way && !fresh) { if (y) this.go(sheet, all, this.row(all, e, y, held)); else if (!this.set(e, x)) this.go(sheet, all, this.beside(all, e, x)); }     // the first push only shows where you are
+    this.choose(sheet, all.includes(document.activeElement) ? document.activeElement : e, hit);
+  }
+  choose(sheet, e, hit) {
+    if (hit(B.use)) { if (e.tagName === 'SELECT') this.set(e, 1, true); else if (e.type !== 'range') e.click(); }
+    const open = e.closest('details[open]');
+    if (hit(B.options)) this.on.back(); else if (hit(B.crouch)) { if (open) { open.open = false; open.querySelector('summary').focus(); } else this.on.back(); }
+  }
+  go(sheet, all, e) { if (!e) return; e.focus({ preventScroll: true }); if (e === all[0]) sheet.scrollTop = 0; else if (e === all.at(-1)) sheet.scrollTop = sheet.scrollHeight; else e.scrollIntoView({ block: 'nearest' }); }
+  // the nearest thing in the next row; at the end round to the other end, but not while the button is held down
+  row(all, e, y, held) {
+    const at = q => { const r = q.getBoundingClientRect(); return { q, x: r.left, y: (r.top + r.bottom) / 2 }; }, me = at(e), rest = all.map(at).filter(o => Math.abs(o.y - me.y) > 12); let next = rest.filter(o => (o.y - me.y) * y > 0);
+    if (!next.length) { if (held) return null; next = rest; me.x = -1e4; } if (!next.length) return null;      // round the end: the first in its row, never Start over
+    const line = next.reduce((a, o) => (o.y - a.y) * y < 0 ? o : a).y; return next.filter(o => Math.abs(o.y - line) <= 12).reduce((a, o) => Math.abs(o.x - me.x) < Math.abs(a.x - me.x) ? o : a).q;
+  }
+  beside(all, e, x) { const r = e.getBoundingClientRect(), n = all[all.indexOf(e) + x], q = n?.getBoundingClientRect(); return q && Math.abs((q.top + q.bottom - r.top - r.bottom) / 2) <= 12 ? n : null; }
+  // left and right on a setting. False when it is not one.
+  set(e, x, round = false) {
+    if (e.type === 'range') { e.value = +e.value + x * (e.max - e.min) / 20; e.dispatchEvent(new Event('input')); }
+    else if (e.type === 'checkbox') { if (e.checked !== x > 0) e.click(); }
+    else if (e.tagName === 'SELECT') { const n = e.options.length, i = round ? (e.selectedIndex + x) % n : clamp(e.selectedIndex + x, 0, n - 1); if (i !== e.selectedIndex) { e.selectedIndex = i; e.dispatchEvent(new Event('change')); } }
+    else return false; return true;
   }
 }

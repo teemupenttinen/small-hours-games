@@ -159,21 +159,22 @@ function frame(now) {
   // High spends its time on the picture and runs at an even 30 frames a second, like the camera it imitates.
   if (G.settings.quality === 'high' && now - prev < 1000 / 30 - 4) return;
   const dt = Math.min(0.05, (now - prev) / 1000 || 0.016); prev = now;
-  if (!running || G.manual) return;
-  const menu = !$('menu').hidden; G.pad.update(dt, playing);
+  if (G.manual) return; G.pad.update(dt, playing); if (!running) return;      // the menu answers a controller while a game loads, too
+  const menu = !$('menu').hidden;
   if (playing) { step(dt); drawHud(); } else if (menu && G.phase === 'menu') { G.dt = dt; G.t += dt; G.director.attract(dt, G.t); } else if (!$('end').hidden) return;
   renderer.info.reset(); G.pipe.render(menu && G.phase !== 'menu' ? 0.0001 : dt, G.t); keepLastFrame(dt); G.audio.update(dt, G);
 }
 
 // Controllers. A browser may keep the sound off until somebody has clicked or pressed a key, and some do not count a controller's button: then the page asks for one, once.
 G.pad = new Pad(G, { pause: () => playing && pause(), back: () => { if (!$('menu').hidden && G.phase !== 'menu' && G.ready) play(); } });
-let asked = false;
+let asked = false, skip = null;           // skip: go on without waiting for the key
 async function sound() {
-  G.audio.start(); G.audio.resume(); const on = () => !G.audio.ctx || G.audio.ctx.state === 'running'; for (let i = 0; i < 12 && !on(); i++) await new Promise(r => setTimeout(r, 40)); if (on() || asked) return; asked = true;
-  const was = $('play').textContent; $('play').textContent = 'Press any key for sound'; await new Promise(r => { const f = () => { for (const e of ['keydown', 'pointerdown']) removeEventListener(e, f, true); r(); }; for (const e of ['keydown', 'pointerdown']) addEventListener(e, f, true); }); $('play').textContent = was; G.audio.resume();
+  G.audio.start(); G.audio.resume(); const on = () => !G.audio.ctx || G.audio.ctx.state === 'running'; for (let i = 0; i < 12 && !on(); i++) await new Promise(r => setTimeout(r, 40)); if (busy) return false; if (on() || asked) return true; asked = true;      // busy: another game was chosen meanwhile
+  const was = $('play').textContent; $('play').innerHTML = `Press a key for sound, or ${G.pad.kind === 'ps' ? '✕' : 'A'} again`; const EV = ['keydown', 'pointerdown'], wake = () => { for (const e of EV) removeEventListener(e, wake, true); G.audio.resume(); skip?.(true); }; for (const e of EV) addEventListener(e, wake, true);     // stays on: a key pressed later brings the sound back
+  const go = await new Promise(r => { skip = r; }); skip = null; if (go) $('play').textContent = was; return go;
 }
 let waiting = false;
-async function byPad(go) { if (waiting) return; if (G.pad.active) { waiting = true; try { await sound(); } finally { waiting = false; } if (G.pad.find()) G.pad.enter(G.pad.find()); } go(); }
+async function byPad(go) { if (waiting) return skip?.(true); if (G.pad.active) { waiting = true; let on; try { on = await sound(); } finally { waiting = false; } if (!on) return; if (G.pad.find()) G.pad.enter(G.pad.find()); } go(); }
 function play() { $('menu').hidden = true; $('end').hidden = true; $('hud').hidden = false; playing = true; if (G.pad.active) loose = true; else grab(); G.audio.start(); G.audio.resume(); }
 $('play').onclick = () => byPad(() => { if (G.phase === 'menu') { const cp = new URLSearchParams(location.search).get('cp') || 'start'; G.director.begin(isNaN(cp) ? cp : +cp); } play(); });
 $('restart').onclick = $('tomenu').onclick = () => { build(); G.director.begin('start'); play(); };
@@ -191,13 +192,13 @@ const painted = () => document.hidden ? null : new Promise(r => { const t = setT
 async function open(from) {
   const m = MODES[G.mode]; dress(); if (!m.World) { const w = await import('./woods/index.js'); Object.assign(m, { World: w.World, Beams: w.Beams, Director: w.Director, hunters: w.hunters }); await w.load(assets, G.audio, k => progress(from + k * 0.2)); from += 0.2; }
   for (const [k, wait] of make(undefined, true)) { progress(from + k * (1 - from)); await wait; await painted(); }
-  progress(0.99); await painted(); running = true; busy = false; $('bar').hidden = true; $('play').disabled = $('other').disabled = false; $('play').textContent = m.go; G.ready = true;
+  progress(0.99); await painted(); running = true; busy = false; $('bar').hidden = true; $('play').disabled = $('other').disabled = false; $('play').textContent = m.go; G.ready = true; if (G.pad.active && !document.querySelector('details[open]')) $('play').focus();
 }
 let busy = true;
 function dress() { const m = MODES[G.mode], o = MODES[G.mode === 'house' ? 'woods' : 'house']; $('title').textContent = document.title = m.title; $('lead').textContent = m.text; $('other').textContent = o.title; document.body.dataset.mode = G.mode; }
 // Change to the other game. Its sound and picture start from nothing.
 async function pick(mode) {
-  if (busy) return; busy = true; G.mode = mode; G.ready = false; running = false; G.next = null; release(); G.audio.suspend(); G.audio.quiet?.(); $('end').hidden = $('hud').hidden = $('restart').hidden = true; $('menu').hidden = $('bar').hidden = false; $('play').disabled = $('other').disabled = true; $('how').open = false; progress(0); await painted();
+  if (busy) return; busy = true; skip?.(false); G.mode = mode; G.ready = false; running = false; G.next = null; release(); G.audio.suspend(); G.audio.quiet?.(); $('end').hidden = $('hud').hidden = $('restart').hidden = true; $('menu').hidden = $('bar').hidden = false; $('play').disabled = $('other').disabled = true; $('how').open = false; progress(0); await painted();
   try { await open(0); $('play').focus(); } catch (e) { console.error(e); $('play').textContent = 'Could not start'; }
 }
 $('other').onclick = () => pick(G.mode === 'house' ? 'woods' : 'house');
