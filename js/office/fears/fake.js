@@ -4,6 +4,11 @@
 // How it is made: the body is 59 pieces (PARTS). Each piece is one closed grid of points that has two forms: a piece of the creature (limb(), trunk(), skull(), drawer()) and, for each piece of furniture in SHAPES, a box, a cushion or
 // something turned on a lathe. aP / aN / aC / aM hold the second form; uK says piece by piece which of the two shows. Its four hands are the star under an office chair: five spokes on castors, and it stands on them.
 // Things that only stand there are instanced copies of the same shapes with fewer points (Things). When one wakes, the creature takes its place, folded exactly like it, and opens joint by joint (Creature).
+//
+// How it behaves (class Fake). Things: what stands about, more with every stage; none does anything but breathe and turn round behind your back until it is touched: walked right up against, or used.
+// In a hunt the creature itself is one more of them, folded up beside your way. While nobody looks it shifts nearer (one hears it roll). Standing close makes it stir, and it settles again if you leave;
+// touched, it opens joint by joint (that takes well over a second), comes after you on its hands, and folds up again once it has lost you: run, get out of its sight, shut a door.
+// Nothing may stand where it would cut a room off or leave less than PASS beside it: see fits().
 import * as THREE from 'three';
 import { Fear } from './base.js';
 import * as P from '../plan.js';
@@ -345,10 +350,267 @@ class Creature {
     this.t += dt; const c = this.c, w = this.w; for (const k in c) c[k] = damp(c[k], w[k], k === 'up' ? 3.2 : 5, dt); this.breath += dt * (2.0 + 2.2 * clamp(this.speed / 2)); this.jaw = damp(this.jaw, this.jawTo, this.jawRate || 7, dt); this.bobV += (-this.bob * 170 - this.bobV * 17) * dt; this.bob += this.bobV * dt;
     this.x += this.vel.x * dt; this.z += this.vel.z * dt; this.steps(dt); this.solve(dt); this.pose(); this.u.uAir.value.set(Math.sin(this.breath), Math.sin(this.breath), 0, 0); const g = this.fear.group; g.position.set(this.x, this.y, this.z); g.rotation.y = this.yaw;
   }
+  // the pose when it has somebody: the group stands in the camera and looks where it looks. The face is z in front of you, turned to you; everything else becomes the case round you (k 0 open .. 1 shut)
+  shut(k, z) {
+    const F = caseAt(k), K = this.u.uK.value, turn = _q2.setFromAxisAngle(UP, PI).clone(), f = this.faceAt, on = ss(0.02, 0.3, k), P_ = this._sp ||= PARTS.map(() => V()), Q_ = this._sq ||= PARTS.map(() => new THREE.Quaternion()), S = V();
+    for (const p of PARTS) { const i = p.i; P_[i].set(f.x - this.at[i].x, this.at[i].y - f.y, z + f.z - this.at[i].z); Q_[i].copy(turn).multiply(this.qt[i]); }
+    for (const p of PARTS) { const i = p.i, e = F[p.n]; let s = 1; K[i] = 0; if (e) { P_[i].lerp(e.p, on); Q_[i].slerp(e.q, on); K[i] = ss(0.25, 0.85, on); } else if (p.l) { s = p.l[0] === 'l' ? Math.max(1e-3, 1 - on * 1.3) : 1; } this.bp[i].copy(P_[i]); this.bq[i].copy(Q_[i]); this.bones[i].matrixWorld.compose(P_[i], Q_[i], S.setScalar(s)); }
+    // its hands stay on the edges of the two doors
+    const a = 1.9 * (1 - k); for (const [l, e] of [['aL', 1], ['aR', -1]]) { const w = ID[l + 'P'], q = this._sh ||= V(), r = _q.copy(Q_[w]).invert().clone(), o = P_[w].clone(), hq = new THREE.Quaternion().setFromEuler(new THREE.Euler(PI / 2 - 0.5, 0, e * -0.5, 'YXZ')); q.set(e * (0.36 - Math.cos(a) * 0.36 + 0.035), -0.1 - 0.12 * e, 0.4 + Math.sin(a) * 0.36 + 0.09); q.lerpVectors(o, q, on); const h = Q_[w].clone().slerp(hq, on); for (let i = w; i < w + 11; i++) { const rel = _a.subVectors(P_[i], o).applyQuaternion(r).applyQuaternion(h).add(q), rq = r.clone().multiply(Q_[i]).premultiply(h); this.bones[i].matrixWorld.compose(rel, rq, ONE); K[i] = 0; } }
+  }
 }
 const BACK = V(0, 0, -1), ONE = V(1, 1, 1);
+
+// ---------- where things stand ----------
+const NAV = 0.25, NX = Math.ceil(43 / NAV), NZ = Math.ceil(20 / NAV), cell = (x, z) => Math.floor(x / NAV) + Math.floor(z / NAV) * NX, BODY_R = 0.25, PAD = 0.06, PASS = 0.58, HOME = [22.6, 16.5], NOT = ['hr', 'exit', 'toilets'], MOST = 16;
+const SKIN = { chair: 'fabric', coat: 'fabric', cabinet: 'metal', cooler: 'plastic', copier: 'metal', boxes: 'panel' }, USE = { door: 'Open', cabinet: 'Open', cooler: 'Drink', coat: 'Take the coat', chair: 'Sit down', copier: 'Open', boxes: 'Look inside' };
+// the first ones, each beside the real thing it is a copy of. [shape, x, z, yaw]: a door beside the door of the archive, a second cooler, a sixth cabinet, a chair nobody sits on
+const FIRST = [['door', 12.35, 13.4, PI], ['chair', 8.9, 11.92, 0.12], ['cooler', 0.32, 6.35, PI / 2], ['cabinet', 3.5, 11.05, PI], ['door', 23.5, 6.5, PI], ['chair', 15.6, 5.3, -1.2], ['coat', 25.62, 18.5, -2.3], ['chair', 5.3, 5.75, 2.6]];
+const WISH = { 2: [['door', 4], ['chair', 5], ['coat', 3], ['cabinet', 2], ['boxes', 3], ['cooler', 1], ['copier', 1]], 3: [['door', 8], ['chair', 5], ['coat', 5], ['cabinet', 4], ['boxes', 4], ['cooler', 2], ['copier', 2]] };
+// flat walls where a false door has room: no hole, no window, nothing in front
+const FACES = P.WALLS.filter(w => !['exitNorth', 'exitSouth', 'exitEnd', 'kitchenToilets', 'toiletsArchive', 'hrMeeting', 'hrBossWest'].includes(w.id)).flatMap(w => (w.out ? [w.at < 1 ? 1 : -1] : [1, -1]).map(side => ({ w, side, at: w.at + side * P.T / 2, yaw: w.axis === 'x' ? (side > 0 ? 0 : PI) : side * PI / 2 })));
+
 export class Fake extends Fear {
-  constructor(scene, assets, world) { super(scene, assets, world, INFO); const t0 = performance.now(); U.tDoor.value = world.M.leaf?.map; U.tWall.value = world.M.paint?.map; this.c = new Creature(this); this.sm = material(true); this.st = {}; for (const n of NAMES) { const g = this.c.S.shapes[SHAPES[n].i].still; if (!g) continue; const G = new THREE.BufferGeometry(); for (const k in g.attributes) G.setAttribute(k, g.attributes[k]); G.setIndex(g.index); const ia = new THREE.InstancedBufferAttribute(new Float32Array(16 * 4), 4); G.setAttribute('iA', ia); const m = new THREE.InstancedMesh(G, this.sm, 16); m.count = 0; m.customDepthMaterial = this.sm.userData.depth; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); this.st[n] = m; } this.ms = performance.now() - t0; }
-  debug(n, i, x, z, yaw, w = 1) { const m = this.st[n]; m.setMatrixAt(i, new THREE.Matrix4().makeRotationY(yaw).setPosition(x, 0, z)); m.instanceMatrix.needsUpdate = true; m.geometry.attributes.iA.setXYZW(i, i, 0, 1, w); m.geometry.attributes.iA.needsUpdate = true; m.count = Math.max(m.count, i + 1); }
-  update(dt, t, G) { super.update(dt, t, G); U.uT.value = t; }
+  // the forms take a while to work out: while the game loads, not while the page waits for the nightmares
+  static load() { return [() => new Promise(r => setTimeout(() => { build(); r(); }, 0))]; }
+  constructor(scene, assets, world) {
+    super(scene, assets, world, INFO); const t0 = performance.now(); U.tDoor.value = world.M.leaf?.map; U.tWall.value = world.M.paint?.map; this.c = new Creature(this); this.sm = material(true); this.st = {};
+    for (const n of NAMES) { const g = this.c.S.shapes[SHAPES[n].i].still; if (!g || n === 'gate') continue; const G = new THREE.BufferGeometry(); for (const k in g.attributes) G.setAttribute(k, g.attributes[k]); G.setIndex(g.index); G.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4)); const m = new THREE.InstancedMesh(G, this.sm, MOST); m.count = 0; m.visible = false; m.customDepthMaterial = this.sm.userData.depth; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.name = 'fake ' + n; this.group.parent.add(m); this.st[n] = m; }
+    this.c.onStep = (p, v) => this.snd('fake_step', p, 0.35 + 0.25 * Math.min(v, 3), rnd(0.9, 1.12)); this.things = []; this.blank(); this.ms = performance.now() - t0;
+  }
+  blank() { Object.assign(this, { m: 'away', T: 0, D: 0, s: null, own: false, anger: 0, wait: 0, hopT: 2, seenT: 0, lookT: 0, wish: [], wishT: 0, castT: 0, turnT: 1, swell: null, way: null, wayT: 0, lost: 0, cam: null, held: false, got: 0, letT: 0, g0: null, grabT: 0, fc: null, nextT: 0, creakT: 0, asked: -9, touched: false, faceT: 0, gone: false, breathT: 3, going: null, unseen: true }); }
+
+  // ---------- small help ----------
+  snd(n, at, gain = 1, rate = 1) { return this.G?.audio?.play(n, at ? { pos: { x: at.x, y: at.y ?? 0.6, z: at.z }, gain, rate } : { gain, rate }); }
+  loop(n, k) { this.G?.audio?.set?.(n, k); }
+  get G() { return this.world.G || window.G; }                 // on a retry the story speaks to it before the first frame, and world.G is not there yet
+  get P() { return this.G.player; }
+  far(q) { const p = this.P.pos; return Math.hypot(q.x - p.x, q.z - p.z); }
+  // from the player to the edge of what a thing stands on (0: inside). lx, lz: the player as the thing sees them
+  edge(q) { const p = this.P.pos, [w, d] = SHAPES[q.n].foot, c = Math.cos(q.yaw), s = Math.sin(q.yaw), x = p.x - q.x, z = p.z - q.z; q.lx = x * c - z * s; q.lz = x * s + z * c; return Math.hypot(Math.max(0, Math.abs(q.lx) - w / 2), Math.max(0, Math.abs(q.lz) - d / 2)); }
+  // could any of it be in the picture? Wider than the picture is, and asked of its middle, top, foot and sides
+  inView(n, x, z, r = 40) {
+    const G = this.G, e = G.player.eye, W = this.world, f = G.camera.getWorldDirection(this._f ||= V()), h = SHAPES[n].h, dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz) || 1e-3; if (d > r) return false; if (d > 1.2 && (dx * f.x + dz * f.z) / d < 0.28 * Math.hypot(f.x, f.z)) return false; const sx = -dz / d * 0.36, sz = dx / d * 0.36, o = n === 'door' ? 0.12 : 0, ax = x - dx / d * o, az = z - dz / d * o;
+    for (const [a, y] of [[0, h * 0.6], [0, h * 0.97], [1, h * 0.5], [-1, h * 0.5], [0, 0.12], [1.3, h * 0.9], [-1.3, h * 0.9]]) if (!W.blocked(e.x, e.y, e.z, ax + sx * a, y, az + sz * a, 'sight')) return true; return false;
+  }
+
+  // ---------- does it fit there ----------
+  // The floor as cells, every door open. wide: also without the PASS round everything false
+  floor() { const F = (this._F ||= new Uint8Array(NX * NZ)), W = this.world; F.set(W.nav()); for (const w of P.WALLS) for (const o of w.open) if (o.kind === 'door' && o.id && o.id !== 'out') { const a = [o.u0 + 0.28, o.u1 - 0.28], b = [w.at - 0.5, w.at + 0.5]; w.axis === 'x' ? W._fill(F, ...a, ...b, 1) : W._fill(F, ...b, ...a, 1); } for (const q of [...this.things, this.s]) if (q?.on && !SHAPES[q.n].wall) this.stamp(F, q); return F; }
+  box(q, r) { const [w, d] = SHAPES[q.n].foot, c = Math.abs(Math.cos(q.yaw)), s = Math.abs(Math.sin(q.yaw)), k = q.n === 'chair' ? 0.86 : 1, hx = (q.n === 'coat' ? w : (w * c + d * s) * k) / 2 + r, hz = (q.n === 'coat' ? w : (w * s + d * c) * k) / 2 + r; return { x0: q.x - hx, x1: q.x + hx, z0: q.z - hz, z1: q.z + hz }; }
+  stamp(F, q) { const b = this.box(q, PASS); this.world._fill(F, b.x0, b.x1, b.z0, b.z1, 0); }
+  flood(F, x, z, D = (this._D ||= new Int16Array(NX * NZ))) { D.fill(-1); const Q = this._Q ||= new Int32Array(NX * NZ); let s = cell(x, z), n = 0, i = 0; if (!F[s]) { let b = 1e9; const ci = s % NX, cj = Math.floor(s / NX); s = -1; for (let j = Math.max(0, cj - 5); j <= Math.min(NZ - 1, cj + 5); j++) for (let k = Math.max(0, ci - 5); k <= Math.min(NX - 1, ci + 5); k++) if (F[k + j * NX]) { const d = (k - ci) ** 2 + (j - cj) ** 2; if (d < b) { b = d; s = k + j * NX; } } if (s < 0) return D; } Q[n++] = s; D[s] = 0; while (i < n) { const c = Q[i++], v = D[c] + 1; for (const o of [c - 1, c + 1, c - NX, c + NX]) if (o >= 0 && o < D.length && F[o] && D[o] < 0) { D[o] = v; Q[n++] = o; } } return D; }
+  // free of everything that stands there, away from doors, and nothing may be cut off by it
+  fits(q, tight = false) {
+    const W = this.world, r = P.roomAt(q.x, q.z), S = SHAPES[q.n]; if (!r || NOT.includes(r.id)) return false; if (S.wall) return this.doorFits(q); if (r.id === 'passage') return false; const b = this.box(q, 0.02); if (b.x0 < r.x0 || b.x1 > r.x1 || b.z0 < r.z0 || b.z1 > r.z1) return false;
+    for (const c of W.around(b.x0, b.z0, b.x1, b.z1)) if (c !== this.s?.c && c.solid && c.y0 < S.h + 0.1 && c.y1 > 0.1 && c.x0 < b.x1 && c.x1 > b.x0 && c.z0 < b.z1 && c.z1 > b.z0) return false;
+    for (const t of this.things) if (t !== q && t.on && Math.hypot(t.x - q.x, t.z - q.z) < 0.95) return false;
+    for (const d of Object.values(W.doors)) if (d.kind === 'door' && !d.hidden && Math.hypot(d.x - q.x, d.z - q.z) < 1.05) return false; for (const i of [...Object.values(W.items || {}), W.tray]) if (i?.pos && !tight && Math.hypot(i.pos.x - q.x, i.pos.z - q.z) < 1.35) return false;
+    const F = this.floor(), D = this.flood(F, ...HOME), k = this.box(q, PASS), was = this._W ||= new Int16Array(NX * NZ); was.set(D); this.stamp(F, q); const N = this.flood(F, ...HOME);
+    for (let c = 0; c < N.length; c++) if (was[c] >= 0 && N[c] < 0) { const x = (c % NX + 0.5) * NAV, z = (Math.floor(c / NX) + 0.5) * NAV; if (x < k.x0 - 0.3 || x > k.x1 + 0.3 || z < k.z0 - 0.3 || z > k.z1 + 0.3) return false; } return true;
+  }
+  doorFits(q) { const W = this.world, o = 0.03, nx = Math.sin(q.yaw), nz = Math.cos(q.yaw), tx = nz, tz = -nx; for (const t of this.things) if (t !== q && t.on && Math.hypot(t.x - q.x, t.z - q.z) < 1.25) return false; for (const u of [-0.46, -0.2, 0.2, 0.46]) { const x = q.x + tx * u, z = q.z + tz * u; for (const y of [0.3, 1.1, 1.9]) { const h = W.ray(x + nx * 0.75, y, z + nz * 0.75, -nx, 0, -nz, 1, 'solid'); if (!h || h.c.tag !== 'wall' || Math.abs(h.t - 0.75) > o) return false; } } for (const d of Object.values(W.doors)) if (Math.hypot(d.x - q.x, d.z - q.z) < 0.98) return false; const M = [[20.75, 13.53], [18.2, 11.53], [4.7, 13.55]]; return !M.some(m => Math.hypot(m[0] - q.x, m[1] - q.z) < 0.75); }
+  // somewhere round a cell, its back to a wall if there is one near
+  snug(n, x, z, face = null) {
+    const S = SHAPES[n], W = this.world; let best = null; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const h = W.ray(x, 0.4, z, dx, 0, dz, 1.6, 'solid'), g = h && W.ray(x, Math.min(1.6, S.h), z, dx, 0, dz, 1.6, 'solid'); if (h && g && h.c.tag === 'wall' && Math.abs(g.t - h.t) < 0.1 && (!best || h.t < best.t)) best = { t: h.t, dx, dz }; }
+    const loose = n === 'chair' || n === 'coat'; if (!best) return loose ? { n, x, z, yaw: face ?? rnd(-PI, PI) } : null; const o = Math.max(0, best.t - S.foot[1] / 2 - (loose ? 0.09 : 0.03)), yaw = Math.atan2(-best.dx, -best.dz); return { n, x: x + best.dx * o, z: z + best.dz * o, yaw: loose ? face ?? yaw + rnd(-0.5, 0.5) : yaw };
+  }
+  // tonight's list. The same every night, so that somebody who tries again knows what was there
+  layout() {
+    if (this.plan) return this.plan; const L = [], R = P.rng(4177), keep = this.things, r = (a, b) => a + R() * (b - a), rand = Math.random; this.things = L; const take = (q, st) => { const t = { on: true, st, seed: R() * TAU, y: 0, w: lerp(0.8, 1.05, R()), k: R(), dwell: 0, ...q }; L.push(t); };
+    Math.random = R; try {
+      for (const [n, x, z, yaw] of FIRST) { const q = { n, x, z, yaw }; if (this.fits(q)) take(q, 1); }
+      const rooms = P.ROOMS.filter(q => !NOT.includes(q.id)), total = rooms.reduce((a, q) => a + Math.sqrt((q.x1 - q.x0) * (q.z1 - q.z0)), 0), room = () => { let k = r(0, total); for (const q of rooms) if ((k -= Math.sqrt((q.x1 - q.x0) * (q.z1 - q.z0))) < 0) return q; return rooms[0]; };
+      for (const st of [2, 3]) for (const [n, many] of WISH[st]) for (let i = 0, tries = 0; i < many && tries < 60; tries++) { let q; if (n === 'door') { const f = FACES[Math.floor(r(0, FACES.length))], u = r(f.w.u0 + 0.6, f.w.u1 - 0.6); q = f.w.axis === 'x' ? { n, x: u, z: f.at, yaw: f.yaw } : { n, x: f.at, z: u, yaw: f.yaw }; } else { const m = room(); q = this.snug(n, r(m.x0 + 0.4, m.x1 - 0.4), r(m.z0 + 0.4, m.z1 - 0.4)); } if (q && this.fits(q)) { take(q, st); i++; } }
+    } finally { Math.random = rand; this.things = keep; } return (this.plan = L);
+  }
+
+  // ---------- the ones that only stand there ----------
+  // PAD: whoever finds a way round it (world.path) stays clear of it, whoever walks into it is stopped just short of it
+  solid(q) { return SHAPES[q.n].wall ? null : this.world.solid({ ...this.box(q, PAD), y0: 0, y1: SHAPES[q.n].h, sight: false, tag: 'prop', m: SKIN[q.n] }); }
+  add(q) { const t = { seed: rnd(0, TAU), y: 0, w: 1, k: Math.random(), st: 0, dwell: 0, ...q, on: true, vis: true, at: this.age }; t.c = this.solid(t); this.things.push(t); this.castT = 0; return t; }
+  drop(t) { const i = this.things.indexOf(t); if (i >= 0) this.things.splice(i, 1); if (t.c) this.world.unsolid(t.c); t.c = null; t.on = false; this.castT = 0; }
+  clear() { for (const t of [...this.things]) this.drop(t); this.wish = []; for (const n in this.st) { this.st[n].count = 0; this.st[n].visible = false; } }
+  // one more of them each time nobody looks, or all at once
+  want(L, now) { this.wish = L.filter(q => !this.things.some(t => t.from === q)); if (now) { for (const q of this.wish) this.stand(q, true); this.wish = []; } }
+  stand(q, now) { const W = this.world, b = this.box(q, 0.02), p = this.P?.pos; if (this.s && Math.hypot(this.s.x - q.x, this.s.z - q.z) < 1) return false; if (p && !now && (this.edge(q) < 1.3 || this.inView(q.n, q.x, q.z))) return false; if (p && now && !SHAPES[q.n].wall && this.edge(q) < 0.6) return false; if (!SHAPES[q.n].wall) for (const c of W.around(b.x0, b.z0, b.x1, b.z1)) if (c.solid && c.y0 < SHAPES[q.n].h && c.y1 > 0.1 && c.x0 < b.x1 && c.x1 > b.x0 && c.z0 < b.z1 && c.z1 > b.z0) return false; return this.add({ ...q, from: q }); }
+  lives(dt) {
+    if (this.wish.length && (this.wishT -= dt) < 0) { this.wishT = 0.22; const q = this.wish.shift(); if (!this.stand(q)) this.wish.push(q); else if (Math.random() < 0.25 && this.far(q) < 9) this.snd('fake_shift', q, 0.5); }
+    // behind your back they turn to you. From the second stage on, and in the last corridor
+    if ((this.level > 1 || this.facing) && (this.turnT -= dt) < 0) { this.turnT = this.level > 2 ? 0.35 : 0.8; const t = pick(this.things); if (t && (t.n === 'chair' || t.n === 'coat') && !this.inView(t.n, t.x, t.z)) { const p = this.P.pos, y = Math.atan2(p.x - t.x, p.z - t.z); if (Math.abs(wrap(y - t.yaw)) > 0.3) { t.yaw = y; this.castT = 0; if (this.far(t) < 5 && Math.random() < 0.3) this.snd('chair_creak', t, 0.35, 0.9); } } }
+    if ((this.castT -= dt) < 0) { this.castT = 0.15; for (const n in this.st) this.st[n]._n = 0; const M = this._m ||= new THREE.Matrix4(), q = this._q ||= new THREE.Quaternion(), E = this._e ||= new THREE.Euler(), A = V(), Z = V(), lv = this.facing ? 3 : this.guest ? 1 : Math.max(this.level, 1);
+      for (const t of this.things) { const m = this.st[t.n]; if (!m || m._n >= MOST || !this.shown(t)) continue; const i = m._n++, a = m.geometry.attributes.iA, bad = [0, 0.006, 0.02, 0.045][lv] * (SHAPES[t.n].wall ? 0.35 : 1), tall = 1 + [0, 0.012, 0.035, 0.085][lv] * (t.k - 0.35);      // a little out of true, a little too tall: more with every stage
+        M.compose(A.set(t.x, 0, t.z), q.setFromEuler(E.set(bad * Math.sin(t.seed * 3), t.yaw, bad * Math.cos(t.seed * 5), 'YXZ')), Z.set(1 / Math.sqrt(tall), tall, 1 / Math.sqrt(tall))); m.setMatrixAt(i, M); a.setXYZW(i, t.seed, t.y, t.y > 0 ? 1 : 0, t.w); a.needsUpdate = m.instanceMatrix.needsUpdate = true; }
+      for (const n in this.st) { const m = this.st[n]; m.count = m._n; m.visible = m._n > 0; } }
+    // breath: hardly any at first, plain at the end, more when somebody stands near. A swell is an omen
+    const lv = this.facing ? 0.75 : this.guest ? 0.14 : [0, 0.1, 0.4, 0.8][this.level]; let loud = null, ld = 9; for (const t of this.things) { const d = this.far(t); if (d < 7) { const to = clamp(lv * (0.6 + 0.8 * t.k) + (this.level || this.guest ? 0.45 * ss(1.9, 0.7, d) : 0) + (this.swell?.t === t ? 0.9 * Math.sin(PI * clamp(this.swell.k)) : 0)); t.y = damp(t.y, to, 2.5, dt); if (d < ld && !SHAPES[t.n].wall) { ld = d; loud = t; } } else t.y = lv * (0.6 + 0.8 * t.k); }
+    if (this.swell && (this.swell.k += dt / 3.2) > 1) this.swell = null; if (loud && this.level + this.guest > 0 && ld < 2.4 && (this.breathT -= dt) < 0) { this.breathT = rnd(3.4, 5.5); this.snd('fake_breath', { ...loud, y: 0.8 }, 0.25 + 0.35 * lv, rnd(0.85, 1.1)); }
+  }
+  shown(t) { const d = this.far(t); if (d < 6) return true; if (d > 26) return false; const e = this.P.eye, W = this.world, h = SHAPES[t.n].h, nx = Math.sin(t.yaw) * 0.15, nz = Math.cos(t.yaw) * 0.15; for (const [a, y] of [[0, h * 0.9], [0.4, h * 0.5], [-0.4, h * 0.5]]) { const x = t.x + nx + a * (e.z - t.z) / d, z = t.z + nz - a * (e.x - t.x) / d; if (!W.blocked(e.x, e.y, e.z, x, y, z, 'sight')) { t.vis = this.age; return true; } } return this.age - (t.vis || 0) < 0.6; }
+
+  // ---------- touching ----------
+  // Right up against it, for a moment: with a wall behind it (a door) only if you face it. A shiver comes first
+  leaning(t, dt) {
+    const p = this.P, e = this.edge(t), W = SHAPES[t.n].wall, on = W ? t.lz > 0 && e < BODY_R + 0.03 && Math.abs(t.lx) < 0.42 && Math.sin(p.yaw) * Math.sin(t.yaw) + Math.cos(p.yaw) * Math.cos(t.yaw) > 0.6 : e < BODY_R + PAD + 0.022 && Math.abs((Math.sin(p.yaw) * (p.pos.x - t.x) + Math.cos(p.yaw) * (p.pos.z - t.z)) / (this.far(t) || 1)) > 0.45;          // whoever brushes past is not touching it; whoever backs into it is
+    if (!on) { t.dwell = Math.max(0, t.dwell - dt); return false; } if (t.dwell === 0) this.shiver(t); t.dwell += dt; return t.dwell > (W ? 0.5 : 0.3);
+  }
+  shiver(t) { this.snd('chair_creak', { ...t, y: 0.7 }, 0.9, 0.75); this.swell = { t, k: 0.35 }; if (!this.G.settings.calm) this.P.kick(0.004, 0, 0.004); }
+  aims(t) { const e = this.P.eye, f = this.G.camera.getWorldDirection(this._f ||= V()), S = SHAPES[t.n]; let b = -1; for (const y of [S.h * 0.85, S.h * 0.5]) { const dx = t.x - e.x, dy = y - e.y, dz = t.z - e.z; b = Math.max(b, (dx * f.x + dy * f.y + dz * f.z) / (Math.hypot(dx, dy, dz) || 1)); } return b; }
+  // For the story: what the use key would do here, as [how well it is aimed at, words, what happens]; null when there is nothing. director.js may put it among its own (usable()); until it asks, use() below listens for the key itself
+  offer() { this.asked = this.G.t; return this.lure(); }
+  lure() {
+    if (!this.G || this.state === 'grab' || !this.active) return null; if (this.facing) return this.near && !this.held && this.faced < 1 ? [0.9, 'Put your hand on it', () => this.lay()] : null; if (['wake', 'chase', 'fold'].includes(this.m)) return null; let best = null;
+    for (const t of this.s?.on && !this.going ? [...this.things, this.s] : this.things) { const e = this.edge(t); if (e > 0.95 || SHAPES[t.n].wall && t.lz < 0) continue; const a = this.aims(t) - e * 0.12; if (a > 0.82 && (!best || a > best[0])) best = [a, USE[t.n], () => this.touch(t)]; } return best;
+  }
+  use() { const I = this.G.input?.pressed; if (!I?.has('KeyE') || this.G.t - this.asked < 0.5 || this.P.frozen) return; const l = this.lure(); if (!l || this.G.director?.prompt) return; I.delete('KeyE'); l[2](); }
+  // the rule is broken
+  touch(t) {
+    if (this.state === 'grab' || this.facing || ['wake', 'chase', 'fold'].includes(this.m) || this.cam) return; if (!this.level && !this.guest) { this.shiver(t); return; }      // before the first thing is given back it only shivers
+    if (t !== this.s) { this.leave(); this.drop(t); this.c.fold(t.n, t.x, t.z, t.yaw); this.s = { n: t.n, x: t.x, z: t.z, yaw: t.yaw, on: true, c: null }; } this.wake();
+  }
+
+  // ---------- the one that is it ----------
+  settle(q) { this.leave(); this.c.w = { ...CALM }; this.c.c = { ...CALM }; this.c.jaw = this.c.jawTo = 0; this.c.look = null; this.c.fold(q.n, q.x, q.z, q.yaw); this.s = { ...q, on: true }; this.s.c = this.solid(this.s); this.m = 'stand'; this.T = this.D = this.seenT = 0; this.going = null; this.unseen = true; this.hopT = rnd(1.6, 3); this.spot(); }
+  unblock() { if (this.s?.c) { this.world.unsolid(this.s.c); this.s.c = null; } }
+  leave() { this.unblock(); this.s = null; this.m = 'away'; this.c.show(false); this.c.vel.set(0, 0, 0); this.going = null; this.D = 0; this.unseen = true; }
+  spot() { const c = this.c; this.pos.x = c.x; this.pos.z = c.z; this.yaw = c.yaw; const f = c.faceAt; this.head.set(f.x, f.y, f.z); c.out(f.x, f.y, f.z, this.head); if (this.m === 'stand' || this.m === 'away') this.head.set(c.x, 1, c.z); }
+  // where you are on your way to
+  goal() { const D = this.G.director, W = this.world, n = D?.returned ?? 0; if (D?.carrying && W.tray) return W.tray.pos; const it = W.items?.[['plate', 'file', 'card'][n]]; return it && !it.taken ? it.pos : n > 2 ? { x: 25.4, z: 16.1 } : W.tray?.pos || { x: 20, z: 3 }; }
+  // a place beside the way ahead, out of sight. near: how far to walk from you, at least and at most
+  ahead(a, b, tries = 46) {
+    const F = this.floor(), p = this.P.pos, A = this._A ||= new Int16Array(NX * NZ), B = this._B ||= new Int16Array(NX * NZ); this.flood(F, p.x, p.z, A); const g = this.goal(); this.flood(F, g.x, g.z, B); const all = B[cell(p.x, p.z)], L = [], base = this.anyShape();
+    for (let i = 0; i < tries * 6 && L.length < tries; i++) { const c = cell(p.x + rnd(-b, b), p.z + rnd(-b, b)); if (c < 0 || c >= F.length || !F[c] || A[c] < 0) continue; const d = A[c] * NAV * 0.86; if (d < a || d > b) continue; const x = (c % NX + 0.5) * NAV, z = (Math.floor(c / NX) + 0.5) * NAV; L.push({ x, z, s: Math.max(0, all < 0 || B[c] < 0 ? 0 : A[c] + B[c] - all) * 0.25 + Math.abs(d - (a + b) / 2) * 0.12 + Math.random() }); }
+    L.sort((x, y) => x.s - y.s); let n = 0; for (const l of L) { const q = this.snug(Math.random() < 0.7 ? base : this.anyShape(), l.x, l.z); if (!q || this.edge(q) < 3 || this.inView(q.n, q.x, q.z)) continue; if (n++ > 9) break; if (this.fits(q)) return q; } return null;
+  }
+  anyShape() { return pick(['chair', 'chair', 'chair', 'coat', 'coat', 'boxes', 'cabinet', 'cooler']); }
+  // one place nearer, while nobody looks
+  nearer() { const s = this.s, p = this.P.pos, d = this.far(s), gap = this.edge(s), least = lerp(1.7, 1.05, this.pressure); if (gap < least + 0.25) return null; const yaw = Math.atan2(p.x - s.x, p.z - s.z); for (let i = 0; i < 8; i++) { const h = rnd(0.5, 1.7), a = yaw + rnd(-0.75, 0.75), q = this.snug(s.n, s.x + Math.sin(a) * h, s.z + Math.cos(a) * h, yaw); if (!q || this.far(q) > d - 0.25 || this.edge(q) < least || this.inView(q.n, q.x, q.z) || this.world.blocked(s.x, 0.5, s.z, q.x, 0.5, q.z, 'sight')) continue; const c = s.c?.on; if (s.c) s.c.on = false; s.on = false; const ok = this.fits(q); s.on = true; if (s.c) s.c.on = c; if (ok) return q; } return null; }
+  prowl(dt, t) {
+    const s = this.s, p = this.P, k = this.pressure; this.T += dt;
+    if (this.m === 'away') { if (this.state !== 'hunt' && !this.guest || (this.wait -= dt) > 0) return; const q = this.ahead(5, 11) || this.ahead(5, 17); if (!q) { this.wait = 0.8; return; } this.settle(q); if (this.far(q) < 12) this.snd('chair_roll', q, 0.6, 0.9); return; }
+    const gap = this.edge(s), view = this.inView(s.n, s.x, s.z); this.seenT = view ? this.seenT + dt : 0; if (view) this.hopT = Math.max(this.hopT, 0.45); this.c.look = p.eye;
+    if (this.going || this.state !== 'hunt' && !this.guest) { this.going ||= 1; this.c.open = damp(this.c.open, 0, 6, dt); if (!view || this.far(s) > 24) this.leave(); return; }
+    if (this.leaning(s, dt)) { this.touch(s); return; }
+    // too near for too long: it stirs, more and more, and lies still again when you go
+    if (gap < 0.72) this.D += dt * (0.16 + 0.2 * k); else this.D = Math.max(0, this.D - dt * 0.35); const D = this.D; if (D > 0.12 && (this.creakT -= dt) < 0) { this.creakT = lerp(1.5, 0.45, D); this.snd('chair_creak', { ...s, y: 0.7 }, 0.5 + 0.6 * D, 0.7 + 0.3 * D); } this.c.open = damp(this.c.open, 0.1 * ss(0.15, 1, D) + (D > 0.3 ? 0.012 * Math.sin(t * 9) * D : 0), 5, dt); if (D >= 1) { this.touch(s); return; }
+    if (view) return; if ((this.hopT -= dt) > 0) return; this.hopT = rnd(1.3, 2.6) / (0.7 + 0.7 * k);
+    if (this.T > 5 && (this.far(s) > 9 || this.behind())) { const q = this.ahead(4.5, 10) || this.far(s) > 14 && this.ahead(4.5, 16); if (q) { this.settle(q); this.snd('chair_roll', q, 0.55, 0.9); return; } }
+    const q = this.nearer(); if (q) { const T = this.T; this.settle(q); this.T = T; this.snd(s.n === 'chair' ? 'chair_roll' : 'fake_shift', q, 0.9, rnd(0.95, 1.1)); if (s.n !== 'chair') this.snd('chair_creak', q, 0.5, 0.65); }
+  }
+  // have you gone past it, and on?
+  behind() { const g = this.goal(), s = this.s; return this.far(s) > 4 && Math.hypot(g.x - s.x, g.z - s.z) > Math.hypot(g.x - this.P.pos.x, g.z - this.P.pos.z) + 2; }
+
+  // it opens. Nothing can happen to you before it has: that is the time to run
+  wake() { const s = this.s; this.unblock(); this.m = 'wake'; this.T = 0; this.unseen = false; this.wakeD = lerp(1.9, 1.35, this.pressure || 0.2 * this.level) / (1 + 0.12 * Math.min(3, this.anger)); this.anger++; if (this.state !== 'hunt' && !this.guest) { this.own = true; this.pressure = 0.2 + 0.15 * this.level; this.state = 'hunt'; } this.c.look = this.P.eye; this.c.w = { ...CALM, up: 0.75, reach: 0.2 }; this.c.jawTo = 0.15; this.snd('fake_open', { ...s, y: 0.9 }, 1); this.snd('o_sting_small', null, 0.7); this.snd('chair_creak', { ...s, y: 0.9 }, 1.2, 0.6); if (!this.G.settings.calm) this.P.kick(-0.015, 0, 0.012); }
+  waking(dt) {
+    const c = this.c; this.T += dt; const k = clamp(this.T / this.wakeD); c.open = Math.max(c.open, k * k * (3 - 2 * k)); c.jawTo = 0.15 + 0.5 * ss(0.6, 1, k); c.tilt = 0.5 * Math.sin(this.T * 2.2); this.turnTo(this.P.pos, c.open > 0.9 ? 3 : 0, dt); if (k < 1) return; c.open = 1; c.tilt = 0;
+    if (this.guest) { this.hurt(); this.m = 'stare'; this.T = 0; c.w = { ...CALM, up: 1, reach: 0.8 }; c.jawTo = 1; this.snd('fake_drawer', this.head, 1); return; } this.m = 'chase'; this.T = this.lost = this.wayT = 0; this.way = null; this.snd('fake_drawer', this.head, 0.9);
+  }
+  turnTo(q, rate, dt) { const c = this.c, w = wrap(Math.atan2(q.x - c.x, q.z - c.z) - c.yaw), s = w * (1 - Math.exp(-rate * dt)); c.yaw += s; c.turnRate = s / Math.max(dt, 1e-3); return Math.abs(w); }
+  // along the way to a point. false: there is none
+  walk(to, v, dt) {
+    const c = this.c, W = this.world; if ((this.wayT -= dt) <= 0) { this.wayT = 0.35; this.way = W.path(c.x, c.z, to.x, to.z); this.wi = 1; } const L = this.way; if (!L) { c.vel.multiplyScalar(Math.exp(-8 * dt)); return false; } let g = L[this.wi] || to; while (this.wi < L.length && Math.hypot(g.x - c.x, g.z - c.z) < 0.22) g = L[++this.wi] || to; const w = this.turnTo(g, 7, dt), d = Math.hypot(g.x - c.x, g.z - c.z) || 1e-3, s = Math.min(v * (1 - 0.6 * ss(0.5, 1.8, w)), d / dt), k = 1 - Math.exp(-6 * dt); c.vel.x += ((g.x - c.x) / d * s - c.vel.x) * k; c.vel.z += ((g.z - c.z) / d * s - c.vel.z) * k;
+    const q = this._w ||= { x: 0, y: 0, z: 0 }; q.x = c.x; q.z = c.z; W.move(q, c.vel.x * dt, c.vel.z * dt, 0.2, 0.9); c.vel.x = (q.x - c.x) / Math.max(dt, 1e-3); c.vel.z = (q.z - c.z) / Math.max(dt, 1e-3); return true;
+  }
+  chase(dt) {
+    const c = this.c, p = this.P, k = this.pressure, d = Math.hypot(p.pos.x - c.x, p.pos.z - c.z); this.T += dt; const hid = P.roomAt(p.pos.x, p.pos.z)?.id === 'hr', free = !this.world.blocked(c.x, 0.9, c.z, p.pos.x, 0.9, p.pos.z, 'solid'), sees = !this.world.blocked(this.head.x, this.head.y, this.head.z, p.eye.x, p.eye.y, p.eye.z, 'sight'); c.look = p.eye;
+    const near = ss(2.4, 1.1, d); c.w = { ...CALM, up: near, reach: near, low: 0.3 * (1 - near), sway: 0.4 }; c.jawTo = 0.25 + 0.75 * near; const ok = this.walk(p.pos, lerp(2.25, 3.0, k) * (0.45 + 0.55 * ss(0, 0.9, this.T)) * (d < 0.62 ? 0 : 1), dt); this.lost = ok && !hid && (sees || d < 4) ? Math.max(0, this.lost - dt * 2) : this.lost + dt * (ok && !hid ? 1 : 2.5);
+    if (d < 0.88 && free && !hid && this.T > 0.25) { this.catch(); return; } if (this.lost > 2 || this.T > lerp(8, 14, k) || hid && d < 2.5) this.tire();
+  }
+  // it gives up and becomes a thing again, there, before your eyes
+  tire(still = false) {
+    const c = this.c, L = []; this.m = 'fold'; this.T = 0; this.fq = null; this.quietly = still; this.s = null; c.jawTo = 0; for (let i = 0; i < 40 && L.length < 6; i++) { const a = rnd(0, TAU), r = i < 6 ? i * 0.05 : rnd(0.2, 2.6), q = this.snug(pick(['chair', 'chair', 'coat', 'boxes', 'cabinet']), c.x + Math.sin(a) * r, c.z + Math.cos(a) * r, c.yaw); if (q && this.edge(q) > 0.95 && !this.world.blocked(c.x, 0.5, c.z, q.x, 0.5, q.z, 'solid') && this.fits(q)) L.push({ q, d: Math.hypot(q.x - c.x, q.z - c.z) }); }
+    this.fq = L.sort((a, b) => a.d - b.d)[0]?.q || null; this.wayT = 0;
+  }
+  folding(dt) {
+    const c = this.c, q = this.fq; this.T += dt; c.w = { ...CALM, low: 0.4 };
+    if (!q) { // nowhere to be a thing: it backs away until nobody sees it
+      const h = this._h ||= V(); if ((this.runT = (this.runT || 0) - dt) < 0) { this.runT = 1.5; const p = this.P.pos, a = Math.atan2(c.x - p.x, c.z - p.z) + rnd(-0.8, 0.8), s = this.world.standNear(c.x + Math.sin(a) * 4, c.z + Math.cos(a) * 4, 3); if (s) h.set(s.x, 0, s.z); this.wayT = 0; } this.walk(h, 2, dt); if (this.T > 0.8 && !this.inView('coat', c.x, c.z) || this.T > 12) this.rest(null); return; }
+    if (c.open >= 1) { const d = Math.hypot(q.x - c.x, q.z - c.z); if (d > 0.05 && this.T < 3) { const v = Math.min(1.5, d * 4), k = 1 - Math.exp(-7 * dt); c.vel.x += ((q.x - c.x) / d * v - c.vel.x) * k; c.vel.z += ((q.z - c.z) / d * v - c.vel.z) * k; return; } c.vel.set(0, 0, 0); c.x = q.x; c.z = q.z; c.wear(q.n); c.open = 0.999; this.foldT = 0; this.snd('fake_fold', { ...q, y: 0.7 }, 1); this.snd('chair_creak', { ...q, y: 0.7 }, 1, 0.8); }
+    this.foldT += dt; c.yaw += wrap(q.yaw - c.yaw) * (1 - Math.exp(-5 * dt)); c.open = 1 - ss(0, 1.7, this.foldT); if (this.foldT > 1.75) this.rest(q);
+  }
+  rest(q) { const go = this.quietly || this.own && !this.guest, was = this.state; if (this.own) { this.own = false; if (was === 'hunt') this.state = 'quiet'; this.pressure = 0; } if (q) { this.settle(q); if (go || this.state !== 'hunt') this.going = 1; } else { this.leave(); this.wait = rnd(5, 9); } if (this.guest) { this.going = q ? 1 : null; this.nextT = rnd(24, 40); this.out = false; } this.hopT = 5; }
+
+  // ---------- called by the story ----------
+  start() { this.clearAll(); super.start(); this.layout(); }
+  stage(n, now = false) { this.level = n; if (!n) { this.clear(); return; } if (this.facing) return; this.want(this.layout().filter(q => q.st <= n), now); if (!now) { this.snd('fake_many', null, 0.6 + 0.12 * n); this.wishT = 0.8; } }
+  hunt(pressure = 0.4) { if (this.state === 'grab' || this.facing) return; const was = this.state === 'hunt'; super.hunt(pressure); this.own = false; this.going = null; if (!was && this.m === 'away') this.wait = rnd(0.4, 1.6); }
+  calm() { if (this.state !== 'hunt') return; super.calm(); this.own = false; this.D = 0; if (this.m === 'wake' || this.m === 'chase') this.tire(true); else if (this.m === 'fold') this.quietly = true; else if (this.m === 'stand') this.going = 1; }
+  // what it hears it comes nearer to: the next shift is sooner. Awake it does not lose you so soon
+  hear(pos, loud) { if (this.m === 'stand') this.hopT = Math.min(this.hopT, lerp(2, 0.7, clamp(loud))); else if (this.m === 'chase' && loud > 0.5) this.lost = Math.max(0, this.lost - 0.02); else if (this.m === 'away' && this.state === 'hunt') this.wait = Math.min(this.wait, 1); }
+  omen(k = 0) {
+    if (this.state !== 'quiet' || this.m !== 'away' || !this.G || this.swell) return false; const L = this.things.filter(t => !SHAPES[t.n].wall && this.far(t) < 7 && this.edge(t) > 0.8), seen = L.filter(t => this.inView(t.n, t.x, t.z)), kinds = []; if (this.level) { if (seen.length) kinds.push('breath'); if (L.some(t => t.n === 'chair' && !seen.includes(t))) kinds.push('turn'); } kinds.push('more'); const what = pick(k > 0.4 && kinds[0] === 'breath' ? [...kinds, 'breath'] : kinds);
+    if (what === 'breath') { const t = pick(seen); this.swell = { t, k: 0 }; this.snd('fake_breath', { ...t, y: 0.8 }, 0.5 + 0.5 * k); if (k > 0.6) this.snd('chair_creak', { ...t, y: 0.8 }, 0.6, 0.7); return true; }
+    if (what === 'turn') { const t = pick(L.filter(q => q.n === 'chair' && !seen.includes(q))), p = this.P.pos; t.yaw = Math.atan2(p.x - t.x, p.z - t.z); this.castT = 0; this.snd('chair_creak', { ...t, y: 0.5 }, 0.9); return true; }
+    // one chair more than there was, behind you or round the corner. The last one that came like this goes for it
+    const p = this.P.pos; for (let i = 0; i < 24; i++) { const a = p && this.P.yaw + rnd(-1.3, 1.3), d = rnd(2.4, 7), at = this.world.standNear(p.x + Math.sin(a) * d, p.z + Math.cos(a) * d, 0.6); if (!at) continue; const q = this.snug('chair', at.x, at.z); q.yaw = Math.atan2(p.x - q.x, p.z - q.z); if (this.edge(q) < 1.6 || this.inView('chair', q.x, q.z) || !this.fits(q)) continue; const old = this.things.find(t => t.more && !this.inView(t.n, t.x, t.z)); if (this.things.filter(t => t.more).length > 1) { if (!old) return false; this.drop(old); } this.add({ ...q, more: true, w: 0.95 }); this.snd('chair_roll', q, 0.7 + 0.4 * k); return true; } return false;
+  }
+  // somebody else's night: one of the things ahead of you was not a thing. It thinks better of it
+  cameo(k = 0.5) {
+    if (!this.G || this.cam || this.state === 'grab' || this.active && !this.guest || this.m !== 'away' || P.roomAt(this.P.pos.x, this.P.pos.z)?.id === 'exit') return false; const q = this.ahead(4.5, 10); if (!q) return false; this.settle(q); this.group.visible = true; this.cam = { t: 0, k, s: 0 }; this.snd('chair_roll', q, 0.8); return true;
+  }
+  cameoStep(dt) {
+    const m = this.cam, s = this.s, c = this.c, near = this.edge(s) < 1.4, view = this.inView(s.n, s.x, s.z, 14); m.t += dt; if (view && !near) m.s += dt; c.look = this.P.eye; if (m.s > 0.5 && !m.creak) { m.creak = true; this.snd('fake_open', { ...s, y: 0.8 }, 0.5, 1.2); this.snd('chair_creak', { ...s, y: 0.8 }, 0.9, 0.7); } const g = near ? 0 : (0.3 + 0.32 * m.k) * ss(0.5, 1.7, m.s) * (1 - ss(2.5, 3.4, m.s)); c.open = damp(c.open, g, near ? 14 : 8, dt); c.w.up = 0.4; if ((m.t > 3 || m.s > 3.4) && !view && c.open < 0.05 || m.t > 13) { if (this.active) { this.cam = null; this.leave(); } else this.reset(); }
+  }
+  // Another fear's floor, and this one lives in it too: a few things too many, and now and then it is one of them. Whoever touches it is given away: it stands up, says so with all its drawers, and lies down again
+  second(k = 0.5) { if (!(k > 0)) return this.reset(); if (this.active && !this.guest) return; const first = !this.guest; if (this.cam) { this.cam = null; this.leave(); } super.second(k); if (!first) return this.want(this.layout().filter(q => q.st === 1 || k > 0.65 && q.st === 2 && q.n !== 'door'), false); this.state = 'guest'; this.level = 0; this.out = false; this.nextT = rnd(8, 16); this.want(this.layout().filter(q => q.st === 1), false); }
+  visit(dt, t) {
+    this.pressure = 0.1 + 0.3 * this.guest; if (this.m === 'away') { if ((this.nextT -= dt) > 0) return; this.out = true; this.wait = 0; this.prowl(dt, t); if (this.m === 'away') this.nextT = 2; else this.nextT = rnd(26, 42); return; }
+    if (this.m === 'stand') { if (!this.going && (this.nextT -= dt) < 0) { this.going = 1; } this.prowl(dt, t); if (this.m === 'away') this.nextT = rnd(24, 40); }
+  }
+  catch() { if (this.guest || this.state === 'grab' || this.facing && this.faced >= 1) return; const p = this.P; this.g0 = { yaw: p.yaw, pitch: p.pitch }; this.grabT = 0; this.unblock(); super.catch(); }
+  // the bare lamp without shadow, so that its face is seen at the very last. Borrowed by lampOwner, given back in clearAll()
+  shine(x, y, z, k, color = 0xe8e2d0) { const W = this.world, l = W.lampLight; if (W.lampOwner && W.lampOwner !== 'fake') return; W.lampOwner = 'fake'; this.lampWas = true; l.position.set(x, y, z); l.color.setHex(color); l.intensity = k; l.distance = 2.6; }
+  lampBack() { if (!this.lampWas) return; this.lampWas = false; this.world.lampOwner = null; this.world.lampLight.intensity = 0; }      // the world picks its own glow again
+  clearAll() { this.clear(); this.leave(); this.lampBack(); if (this.fc) { this.world.unsolid(this.fc); this.fc = null; } const c = this.c, G = this.G; c.hold = null; c.y = 0; c.jaw = c.jawTo = 0; c.nod = c.tilt = 0; c.w = { ...CALM }; c.c = { ...CALM }; c.u.uPushK.value = 0; c.look = null; if (G && this.touched) { for (const k of ['dread', 'shake', 'breath']) G.fx[k] = 0; for (const l of ['o_fear', 'heart', 'breath']) this.loop(l, 0); } this.blank(); }
+  reset() { this.clearAll(); super.reset(); this.pos.x = this.pos.z = 0; }
+
+  // ---------- the last corridor ----------
+  // The things stand along both walls and look at you. The end wall with the door in it is not the end wall. It comes out of it, gets down on its hands, and waits
+  face() {
+    this.clearAll(); if (!this.active) { this.active = true; this.group.visible = true; } if (this.level < 1) this.level = 3; super.face(); const L = []; let i = 0; for (let x = 29.2; x < 38.6; x += 1.32, i++) { const n = ['chair', 'coat', 'chair', 'boxes', 'chair', 'coat', 'cabinet', 'chair'][i % 8], S = SHAPES[n], s = i % 2 ? 1 : -1; L.push({ n, x, z: s < 0 ? 15.2 + S.foot[1] / 2 + 0.05 : 17 - S.foot[1] / 2 - 0.05, yaw: n === 'boxes' || n === 'cabinet' ? (s < 0 ? 0 : PI) : -PI / 2 + s * 0.45 }); } for (const q of L) if (this.edge(q) > 0.5) this.add(q);
+    this.c.fold('gate', 41.965, 16.1, -PI / 2); this.m = 'gate'; this.T = 0; this.unseen = true; this.fc = this.world.solid({ x0: 41.7, x1: 42.05, y0: 0, y1: 2.6, z0: 15.2, z1: 17, light: false, sight: false, tag: 'prop', m: 'paint' }); this.near = false; this.spot();
+  }
+  lay() { if (this.held) return; this.held = true; this.snd('fake_touch', this.head, 1); this.snd('chair_creak', this.head, 0.5, 0.55); this.P.kick(0.006, 0, 0); this.G.audio.hush?.(2); }
+  faceStep(dt, t) {
+    const G = this.G, p = this.P, c = this.c, fx = G.fx, x = p.pos.x, calm = G.settings.calm, U_ = c.u; this.T += dt; this.faceT += dt; this.touched = true; c.look = p.eye;
+    if (this.m === 'gate') { // something leans on the other side of the door
+      const n = ss(33, 38, x); U_.uPush.value.set(0.05 + 0.12 * Math.sin(t * 0.7), 1.35 + 0.2 * Math.sin(t * 0.43), 0.13, 0.17); U_.uPushK.value = damp(U_.uPushK.value, n * (0.05 + 0.02 * Math.sin(t * 2.3)), 3, dt); if (n > 0.3 && (this.creakT -= dt) < 0) { this.creakT = rnd(1.4, 2.6); this.snd('fake_shift', { x: 41.8, y: 1.3, z: 16.1 }, 0.7 * n, 0.7); } fx.dread = 0.2 + 0.25 * n; this.loop('o_fear', 0.25 * n); this.loop('heart', 0.15 + 0.2 * n);
+      if (x > 37.6) { this.m = 'out'; this.T = 0; this.unseen = false; c.w = { ...CALM, up: 0.8 }; this.snd('fake_open', { x: 41.8, y: 1.3, z: 16.1 }, 1.1, 0.85); this.snd('chair_creak', { x: 41.8, y: 1.3, z: 16.1 }, 1, 0.55); } return; }
+    if (this.m === 'let') return this.release(dt);
+    const o = c.open = Math.max(c.open, ss(0, 3.4, this.T)), come = ss(0.62, 1, o); U_.uPushK.value *= Math.exp(-6 * dt); const at = lerp(41.945, 41.0, come); c.vel.x = (at - c.x) / Math.max(dt, 1e-3) * 1; c.vel.z = (16.1 - c.z) * 2; if (Math.abs(c.vel.x) > 1.4) c.vel.x = Math.sign(c.vel.x) * 1.4; if (this.fc && Math.abs(this.fc.x0 - (c.x - 0.8)) > 0.08) this.world.shift(this.fc, { x0: c.x - 0.8 });
+    const d = Math.hypot(x - c.x, p.pos.z - c.z), f = G.camera.getWorldDirection(this._f ||= V()), h = this.head, e = p.eye, l = h.distanceTo(e) || 1, looks = ((h.x - e.x) * f.x + (h.y - e.y) * f.y + (h.z - e.z) * f.z) / l; this.near = o >= 1 && d < 1.5 && looks > 0.55;
+    // the hand is on it: by the use key, or by walking right up against it
+    if (this.near && d < 1.17 && !this.held && (this.leanT = (this.leanT || 0) + dt) > 0.35) this.lay(); if (!this.near) this.leanT = 0;
+    if (this.held && (d > 1.95 || looks < -0.2)) { this.held = false; this.anger++; this.snd('fake_drawer', h, 1.1); if (!calm) p.kick(-0.02, 0, 0.02); if (this.anger > 2) { this.catch(); return; } }
+    this.got = clamp(this.got + (this.held ? dt / 7.5 : -dt / 5)); const q = this.got, a = this.anger; this.faced = Math.min(0.98, q); c.w = { ...CALM, up: lerp(0.35, 0.12, ss(0.3, 1, q)), low: lerp(0.15, 0.75, q), squeeze: 0.7, reach: 0, sway: 1 - 0.7 * q }; c.jawTo = this.held ? lerp(0.3, 0, ss(0.1, 0.6, q)) : 0.15 + 0.35 * Math.min(a, 2); c.tilt = 0.42 * Math.sin(t * 0.5) * (1 - q); c.nod = 0.25 * ss(0.5, 1, q);
+    fx.dread = lerp(0.45, 0.1, q); fx.shake = calm ? 0 : this.held ? 0.12 * (1 - q) : 0; this.loop('o_fear', 0.45 * (1 - q)); this.loop('heart', 0.4 * (1 - 0.7 * q)); if (this.held && (this.breathT -= dt) < 0) { this.breathT = lerp(2.2, 4.2, q); this.snd('fake_breath', h, 0.8 - 0.3 * q, lerp(1.15, 0.8, q)); }
+    // cold at first, then warm
+    if (this.held || q > 0.02) { const m = this._lc ||= new THREE.Color(); m.setHex(0xa9c4dc).lerp(this._lw ||= new THREE.Color(0xffc890), q); this.warm = damp(this.warm || 0, this.held ? 0.2 + 0.16 * q : 0.06, 2.5, dt); this.shine(e.x + 0.12, e.y - 0.1, e.z + 0.2, this.warm, m.getHex()); } else if (this.lampWas) { this.lampBack(); this.warm = 0; }
+    if (q >= 1) { this.faced = 1; this.m = 'let'; this.T = 0; this.held = false; c.jawTo = 0; this.snd('fake_fold', h, 1, 0.8); }
+  }
+  // it was only a door
+  release(dt) {
+    const c = this.c, q = Math.exp(-this.T * 1.4), fx = this.G.fx; fx.dread = 0.1 * q; fx.shake = 0; this.loop('o_fear', 0); this.loop('heart', 0.12 * q); if (this.gone) return; if (this.lampWas) this.world.lampLight.intensity = (this.warm || 0) * (1 - ss(0.8, 2, this.T)); if (this.fc) { this.world.unsolid(this.fc); this.fc = null; } c.w = { ...CALM, up: 0.5 }; c.vel.set(clamp((41.945 - c.x) * 5, 0, 1.6), 0, 0); c.open = 1 - ss(0.45, 2, this.T); if (this.T > 2.05) { this.gone = true; this.lampBack(); this.warm = 0; c.show(false); c.vel.set(0, 0, 0); for (const t of this.things) t.w = 1; this.level = 0; }
+  }
+
+  // ---------- it has you ----------
+  // It is in front of you, and then it is a wardrobe, and you are in it. It looks in until the doors are shut
+  grab(dt) {
+    const G = this.G, p = this.P, c = this.c, g = this.g0, calm = G.settings.calm, T = this.grabT += dt; this.touched = true; if (!g.on) { g.on = true; g.to = Math.atan2(-(c.x - p.pos.x), -(c.z - p.pos.z)); c.open = 1; c.wear('case'); c.vel.set(0, 0, 0); c.w = { ...CALM, up: 1, reach: 0.4, sway: 0.3 }; c.jawTo = 1; this.snd('o_sting_big', null, 0.9); this.snd('fake_close', null, 1); p.kick(-0.05, 0, 0.06); this.loop('breath', 0); this.loop('heart', 0); this.loop('o_fear', 0); this.d0 = clamp(Math.hypot(c.x - p.pos.x, c.z - p.pos.z), 0.6, 1.4); }
+    const turn = ss(0, 0.28, T); p.yaw = p.look.yaw = g.yaw + wrap(g.to - g.yaw) * turn; p.pitch = p.look.pitch = lerp(g.pitch, 0.02, turn); const e = p.eye, y = p.yaw, k = ss(0.4, 1.42, T); c.jawTo = T < 0.8 ? 0.7 : 0.1; c.t += dt; for (const w in c.c) c.c[w] = damp(c.c[w], c.w[w], 7, dt); c.jaw = damp(c.jaw, c.jawTo, 7, dt); c.breath += dt * 3; c.look = null; c.tilt = 0.35 * ss(0.5, 1.3, T);
+    c.solve(dt); c.shut(k, lerp(this.d0 - 0.12, 0.52, ss(0, 0.55, T))); const m = this.group; m.position.set(e.x, e.y, e.z); m.rotation.y = y + PI; this.shine(e.x - Math.sin(y) * 0.1 + Math.cos(y) * 0.12, e.y - 0.2, e.z - Math.cos(y) * 0.1 - Math.sin(y) * 0.12, 0.3 * ss(0.05, 0.3, T) * (1 - 0.6 * ss(0.8, 1.5, T))); G.fx.shake = calm ? 0 : 0.5 * (1 - ss(0.2, 0.6, T)) + 0.25 * ss(1.3, 1.6, T); G.fx.dread = 0.5; G.fx.breath = 0.7 * ss(0.2, 0.6, T);
+  }
+
+  // ---------- every frame ----------
+  update(dt, t, G) {
+    super.update(dt, t, G); U.uT.value = t; if (!this.G) return; if (this.state === 'grab') { this.grab(dt); this.lives(dt); return; } this.lives(dt); if (this.cam) this.cameoStep(dt); else if (this.active) {
+      this.use(); if (this.state === 'grab') return;
+      if (this.facing) this.faceStep(dt, t); else {
+        if (this.m === 'wake') this.waking(dt); else if (this.m === 'chase') this.chase(dt); else if (this.m === 'fold') this.folding(dt); else if (this.m === 'stare') { this.T += dt; this.turnTo(this.P.pos, 4, dt); this.c.w.sway = 0.3; if (this.T > 2.2) this.tire(true); } else if (this.guest) this.visit(dt, t); else this.prowl(dt, t);
+        if (this.state === 'grab') { this.grab(1e-4); return; } if ((this.level || this.guest) && (this.m === 'away' || this.m === 'stand')) for (const q of this.things) if (this.far(q) < 1.6 && this.leaning(q, dt)) { this.touch(q); break; }
+        if (!this.guest) this.mood(dt);
+      } } if (this.m !== 'away' && !this.gone) { this.c.update(dt); this.spot(); }
+  }
+  mood(dt) { const awake = this.m === 'wake' || this.m === 'chase', d = this.m === 'away' ? 99 : this.far(this.c), h = this.state === 'hunt', a = awake ? 0.55 + 0.45 * ss(6, 1, d) : h && this.m === 'stand' ? 0.12 + 0.3 * ss(6, 1.5, d) + 0.3 * this.D : 0; this.fear = damp(this.fear || 0, a, awake ? 4 : 1.2, dt); if (this.fear < 0.004 && !a) { if (this.touched) { this.touched = false; this.fear = 0; this.loop('o_fear', 0); this.loop('heart', 0); this.G.fx.dread = this.G.fx.shake = 0; } return; } this.touched = true; this.loop('o_fear', this.fear); this.loop('heart', this.fear * 0.55); this.G.fx.dread = 0.55 * this.fear; this.G.fx.shake = this.m === 'chase' && !this.G.settings.calm ? 0.3 * ss(3, 1, d) : 0; }
 }

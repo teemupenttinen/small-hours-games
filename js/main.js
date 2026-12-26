@@ -105,6 +105,7 @@ function* make(checkpoint, first = false) {
   G.pipe.gi = new GI(renderer, G.world, G.beams, G.player, scene); G.pipe.quality(G.settings.quality); G.pipe.mats.shaft.uniforms.uOpen.value = (G.pipe.wild = !!G.world.wild && !G.world.office) ? 1 : 0;
   G.pipe.volumes = [...G.beams.list.map(b => ({ light: b.light, density: 0.0016, on: true, beam: b })), { light: G.player.torch, density: mode.air, on: false, torch: true }];
   resize(); yield [0.36];
+  G.world.G = G;                                     // a night that starts at a checkpoint asks for the player before the first update
   G.director = new mode.Director(G, checkpoint);
   if (first) yield* shaders();
   warm(); if (first) yield [0.96, drawn()];
