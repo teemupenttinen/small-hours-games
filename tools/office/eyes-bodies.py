@@ -275,7 +275,7 @@ def hair(P, W, style, seed, body):
     N, L, w, lift, st = dict(short=(560, .045, .012, .010, 5), thin=(420, .034, .011, .005, 5), flop=(560, .070, .014, .015, 6), buzz=(1, .01, .01, .004, 3), slick=(520, .095, .013, .0045, 7), long=(330, .36, .026, .010, 13), bob=(330, .20, .025, .013, 9), bun=(420, .16, .015, .0045, 9))[style]; cards = []
     part = .022
     for i in R.choice(len(S), N if style != 'buzz' else 700, p=ar / ar.sum()):
-        a, b = R.random(2); a, b = (1 - a, 1 - b) if a + b > 1 else (a, b); p = tri[i] @ v3(1 - a - b, a, b); l = L * R.uniform(.75, 1.15); q = [p + n[i] * .001]; N0 = [n[i]]; s0 = 1 if p[0] > part else -1; h = lift * R.uniform(.5, 1.25); edge = float(hairline(p[None], e, back)[0]); h *= .35 + .65 * min(1, max(0, edge) / .04); u = None; bunp = v3(0, e[1] + .030, e[2] - .205)
+        a, b = R.random(2); a, b = (1 - a, 1 - b) if a + b > 1 else (a, b); p = v3(1 - a - b, a, b) @ tri[i]; l = L * R.uniform(.75, 1.15); q = [p + n[i] * .001]; N0 = [n[i]]; s0 = 1 if p[0] > part else -1; h = lift * R.uniform(.5, 1.25); edge = float(hairline(p[None], e, back)[0]); h *= .35 + .65 * min(1, max(0, edge) / .04); u = None; bunp = v3(0, e[1] + .030, e[2] - .205)
         for j in range(st):
             x = q[-1]; near, m, _, dd = skull.find_nearest(Vector(x)); m = np.array(m); t = (j + 1) / st
             if style in ('short', 'buzz', 'thin'): g = norm(x - crown) * v3(1, .4, 1) + v3(s0 * .25, -.35, .25 if x[2] > e[2] - .07 else -.1)
