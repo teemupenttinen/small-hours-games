@@ -4,7 +4,7 @@
 //   Even then: whoever stops and faces it in time sees it brake a hand's breadth away. The rule is learnt from that, not from a text.
 // Its night: 1 claw marks at the foot of the doors, hair, wet tracks from the water cooler. 2 torn chairs, shredded paper, a nest of coats under your desk. 3 a kennel: paper to the ankles, trodden runs through it, door frames gnawed through.
 // The last corridor turns the rule round: it wants your back. Three times: walk away from it, walk away from it again, and stand still at a shut door with its nose at your hand.
-// For the story: ownsLamps is never set; states 'quiet' | 'hunt' | 'face' | 'grab' | 'cameo'. Reads: act.kind (what it is doing), m (its temper 0..1, at 1 it comes), rounds (meetings left in this hunt).
+// For the story: ownsLamps is true while it hunts as the main fear (it has put most of them out); states 'quiet' | 'hunt' | 'face' | 'grab' | 'cameo'. Reads: act.kind (what it is doing), m (its temper 0..1, at 1 it comes), rounds (meetings left in this hunt).
 // The body is baked by tools/office/hound-body.mjs, what it does to the office is in hound-floor.js.
 import * as THREE from 'three';
 import { Fear } from './base.js';
@@ -29,30 +29,30 @@ float bald(vec3 p){ return smoothstep(.60,.74, hN(p*7.+3.)*.65+hN(p*19.)*.35); }
 vec3 coat(vec3 p){ float n = hN(p*4.), m = hN(p*13.+5.); vec3 c = mix(vec3(.105,.102,.100), vec3(.215,.208,.196), n*.55+m*.45);
   c = mix(c, vec3(.040,.039,.040), smoothstep(1.02,1.16,p.y+.06*(m-.5))*smoothstep(.75,.45,p.z)*.75);                                       // saddle
   c = mix(c, vec3(.045,.043,.042), smoothstep(.55,.75, hN(vec3(p.x*6.,p.y*5.,(p.z+.45*p.y)*30.)))*.45*smoothstep(.75,.9,p.y));               // brindle
-  c = mix(c, vec3(.27,.258,.236), smoothstep(.70,.35,p.y)*.5); c = mix(c, vec3(.30,.29,.27), smoothstep(.98,1.12,p.z)*.45); return mix(c, vec3(.05,.042,.034), smoothstep(.16,.0,p.y)*.6); }`;
+  c = mix(c, vec3(.27,.258,.236), smoothstep(.70,.35,p.y)*.5); c = mix(c, vec3(.30,.29,.27), smoothstep(.98,1.12,p.z)*.45); return mix(c, vec3(.05,.042,.034), smoothstep(.16,.0,p.y)*.6)*.40; }`;
 const uni = v => ({ value: v });
 function hideMaterial(U) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, side: THREE.DoubleSide }); m.name = 'hound hide';
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 info; attribute vec3 flow; attribute float ao; uniform float uBr, uFlare; varying vec3 vR, vRn, vF, vLk; varying vec4 vI; varying float vAo; varying mat3 vSM;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 info; attribute vec3 flow; attribute float ao; uniform float uBr, uFlare, uFar; varying vec3 vR, vRn, vF, vLk; varying vec4 vI; varying float vAo; varying mat3 vSM;')
       .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nvSM = mat3(modelViewMatrix)*mat3(skinMatrix); vLk = normalize(vSM*flow);')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vR = position; vRn = normal; vF = flow; vI = info; vAo = ao; { float cage = smoothstep(-.30,-.10,position.z)*smoothstep(.36,.20,position.z)*smoothstep(.78,.90,position.y)*smoothstep(.02,.07,abs(position.x)); transformed += normal*cage*uBr*.012; if(info.z < .1) transformed += normal*info.w*uFlare*.0042; }`);
+vR = position; vRn = normal; vF = flow; vI = info; vAo = ao; { float cage = smoothstep(-.30,-.10,position.z)*smoothstep(.36,.20,position.z)*smoothstep(.78,.90,position.y)*smoothstep(.02,.07,abs(position.x)); transformed += normal*cage*uBr*.012; if(info.z < .1) transformed += normal*info.w*uFlare*.0042; if(abs(info.z*6.375-3.) < .4) transformed += normal*.013*uFar; }`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-uniform float uShine, uLid, uWet; varying vec3 vR, vRn, vF, vLk; varying vec4 vI; varying float vAo; varying mat3 vSM; vec3 hSl; float hRo, hSp; vec3 hGlow; ${COAT}
+uniform float uShine, uLid, uWet, uFar; varying vec3 vR, vRn, vF, vLk; varying vec4 vI; varying float vAo; varying mat3 vSM; vec3 hSl; float hRo, hSp; vec3 hGlow; ${COAT}
 // short hair lying flat: noise drawn out along the way it grows
 float lay(vec3 p, vec3 f, vec3 s){ return hN(vec3(dot(p,s)*260., dot(p,f)*34., dot(p,vRn)*60.+hN(p*30.)*3.))*.65+hN(vec3(dot(p,s)*520.+9., dot(p,f)*60., 3.))*.35; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 { float kind = floor(vI.z*6.375+.5); vec3 n = normalize(vRn), f = normalize(vF), s = normalize(cross(f, n)); float fine = hN(vR*220.), mid = hN(vR*60.); hSl = vec3(0.); hGlow = vec3(0.); hSp = 1.; vec3 c;
   if(kind < .5){ float bare = clamp(max(vI.y, bald(vR)*smoothstep(.55,.95,vR.y)*step(vR.z,.62)*.85), 0., 1.), a = lay(vR, f, s), b = lay(vR+s*.0016, f, s);
     vec3 skin = mix(vec3(.115,.088,.080), vec3(.190,.142,.126), mid*.6+fine*.4); skin = mix(skin, vec3(.020,.018,.018), max(smoothstep(.36,.40,(vR.z-.79)*.967-(vR.y-1.21)*.253), vI.y*.75)); skin *= .75+.5*hN(vR*vec3(300.,300.,90.));
-    c = mix(coat(vR)*mix(mix(.35,1.35,a), .72, .8*smoothstep(.9,3.2,vViewPosition.z)), skin, bare); hSl = s*(b-a)*2.6*(1.-bare)+bare*(vec3(fine,mid,hN(vR*221.+7.))-.5)*.5; hRo = mix(.78, mix(.52,.24,uWet*vI.y), bare); hSp = mix(.35, 1., vI.y); }
+    c = mix(coat(vR)*mix(mix(.35,1.35,a), .72, .8*smoothstep(.9,3.2,vViewPosition.z)), skin, bare); hSl = s*(b-a)*2.6*(1.-bare)+bare*(vec3(fine,mid,hN(vR*221.+7.))-.5)*.5; hRo = mix(.78, mix(.46,.17,uWet*vI.y), bare); hSp = mix(.35, 1.+1.4*smoothstep(.62,.95,vR.z), max(vI.y, .55*bare*smoothstep(.62,.8,vR.z))); }
   else if(kind < 1.5){ c = mix(vec3(.030,.025,.021), vec3(.085,.070,.052), smoothstep(.3,.8,hN(vR*vec3(90.,90.,20.)))); hRo = .42; }
   else if(kind < 2.5){ c = mix(vec3(.25,.20,.12), vec3(.46,.41,.30), fine*.4+.6*mid); hRo = .35; }
   else if(kind < 3.5){ // the eye: nearly black, wet; the ring round the pupil is only just there. In a beam the back of it throws the light straight home
     float t = vI.w, st = hN(vec3(vR.xy*900., 1.)); c = mix(vec3(.004), mix(vec3(.050,.036,.018), vec3(.018,.012,.007), smoothstep(.36,.52,t)), smoothstep(.23,.27,t)); c = mix(c, vec3(.05,.038,.034), smoothstep(.50,.62,t)); hRo = .06;
-    vec3 v = normalize(vViewPosition); float home = pow(clamp(dot(vLk, v), 0., 1.), 5.); hGlow = vec3(.86,1.,.80)*uShine*home*smoothstep(.34,.20,t)*(.75+.5*st); float up = dot(n, normalize(vec3(0.,.967,.253))); float lid = step(1.-2.05*uLid, up); c = mix(c, vec3(.045,.036,.034), lid); hRo = mix(hRo, .6, lid); hGlow *= 1.-lid; }
+    vec3 v = normalize(vViewPosition); float home = pow(clamp(dot(vLk, v), 0., 1.), 2.); hGlow = vec3(.86,1.,.80)*uShine*home*smoothstep(.34+.6*uFar,.20+.5*uFar,t)*(.75+.5*st); float up = dot(n, normalize(vec3(0.,.967,.253))); float lid = step(1.-2.05*uLid, up); c = mix(c, vec3(.045,.036,.034), lid); hRo = mix(hRo, .6, lid); hGlow *= 1.-lid; }
   else if(kind < 4.5){ c = mix(vec3(.050,.020,.020), vec3(.105,.045,.040), mid); hRo = .22; hSl = (vec3(fine,mid,fine)-.5)*.5; }
   else { float vein = smoothstep(.06,.0,abs(hN(vR*vec3(38.,38.,38.)+2.)-.5)); c = mix(vec3(.105,.078,.070), vec3(.175,.130,.115), mid); c = mix(c, vec3(.060,.035,.034), vein*.6); c = mix(c, coat(vR)*.8, .45*smoothstep(.35,.7,hN(vR*90.))); hRo = .8; hSl = (vec3(fine,mid,hN(vR*200.+5.))-.5)*.8; hSp = .4; }
   diffuseColor.rgb = c*mix(.30,1.,vAo); }`)
@@ -60,6 +60,7 @@ float lay(vec3 p, vec3 f, vec3 s){ return hN(vec3(dot(p,s)*260., dot(p,f)*34., d
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 { float o = mix(.25,1.,vAo); reflectedLight.directDiffuse *= o; reflectedLight.directSpecular *= o*hSp; reflectedLight.indirectDiffuse *= vAo; reflectedLight.indirectSpecular *= vAo*vAo*hSp; }`);
   };
+  // uFar: from afar an eye would be less than a pixel. What it throws back flares, on a cheap lens
   m.customProgramCacheKey = () => 'hound-hide'; return m;
 }
 // Every hair is one thin triangle, rooted in the skin and lying the way the coat grows. uBris: how far those on neck and back stand up. Drawn in random order, so that far off a part of them is enough, each a little wider (uFat)
@@ -72,9 +73,9 @@ function hairMaterial(U) {
 { vec3 n = normalize(normal), f = normalize(flow), s = cross(f, n); float mane = smoothstep(.06,.01,abs(position.x))*smoothstep(.55,.9,n.y)*smoothstep(-.58,-.45,position.z), r = hair.w, r2 = fract(r*17.31), L = hair.z*.05*(.6+.7*r2)*(1.+.9*mane*uBris);
   float cage = smoothstep(-.30,-.10,position.z)*smoothstep(.36,.20,position.z)*smoothstep(.78,.90,position.y)*smoothstep(.02,.07,abs(position.x)); transformed += n*cage*uBr*.012;
   float up = mix(.16+.34*r2*r2, 1.25+.3*(r2-.5), mane*uBris*.92); vec3 d = normalize(f*cos(up)+n*sin(up)+s*(r-.5)*.55);
-  transformed += d*L*hair.y+s*hair.x*(.0011+.0011*r2)*uFat*(1.-hair.y)+n*.0006-f*hair.y*hair.y*L*.0; vH = vec4(hair.y, r, r2, ao); vR = position; }`);
+  transformed += d*L*hair.y+s*hair.x*(.0011+.0011*r2)*uFat*(1.-hair.y)+n*.0006-f*hair.y*hair.y*L*.0; vH = vec4(hair.y, r, r2, ao*(1.-.8*mane*uBris)); vR = position; }`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vH; varying vec3 vR; ${COAT}`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n{ if(bald(vR)*smoothstep(.55,.95,vR.y)*step(vR.z,.62) > .35+.6*vH.y) discard; float away = smoothstep(.9,3.2,vViewPosition.z);      // from a few metres on a hair is thinner than a pixel: there they all go towards the mean, or the coat boils like static\n vec3 c = coat(vR)*mix(mix(.45,1.55,vH.x)*(.65+.8*vH.z), .82, away*.85); c = mix(c, vec3(.42,.41,.385), step(.86,vH.y)*.5*vH.x*(1.-.92*away)); diffuseColor.rgb = c*mix(.35,1.,vH.w); }')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n{ if(bald(vR)*smoothstep(.55,.95,vR.y)*step(vR.z,.62) > .35+.6*vH.y) discard; float away = smoothstep(.9,3.2,vViewPosition.z);      // from a few metres on a hair is thinner than a pixel: there they all go towards the mean, or the coat boils like static\n vec3 c = coat(vR)*mix(mix(.45,1.55,vH.x)*(.65+.8*vH.z), .82, away*.85); c = mix(c, vec3(.20,.195,.185), step(.86,vH.y)*.4*vH.x*(1.-.95*away)); diffuseColor.rgb = c*mix(.35,1.,vH.w); }')
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n{ float o = mix(.35,1.,vH.w)*mix(mix(.55,1.,vH.x), .7, smoothstep(.9,3.2,vViewPosition.z)); reflectedLight.directDiffuse *= o; reflectedLight.indirectDiffuse *= o; reflectedLight.directSpecular *= .35*o; reflectedLight.indirectSpecular *= .3*o; }');
   };
@@ -112,17 +113,17 @@ const _a = V(), _b = V(), _c = V(), _d = V(), _e = V(), _f = V(), _m = new THREE
 const basis = (d, s, m) => { _c.copy(s).addScaledVector(d, -s.dot(d)).normalize(); _d.crossVectors(d, _c); return m.makeBasis(d, _c, _d); };
 export class Body {
   constructor(buf) {
-    const S = this.S = kept ||= shapes(buf); this.U = { uBr: uni(0), uFlare: uni(0), uShine: uni(0), uLid: uni(0), uWet: uni(1), uBris: uni(0), uFat: uni(1), uT: uni(0) };
+    const S = this.S = kept ||= shapes(buf); this.U = { uBr: uni(0), uFlare: uni(0), uShine: uni(0), uLid: uni(0), uWet: uni(1), uBris: uni(0), uFat: uni(1), uT: uni(0), uFar: uni(0) };
     this.names = S.meta.bones.map(b => b[0]); this.B = {}; const list = [], inv = []; for (const [n, , p, e] of S.meta.bones) { const b = new THREE.Bone(); b.name = n; b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false; const at = V(...p); this.B[n] = { b, at, end: V(...e), p: at.clone(), q: Q(), d: V(...e).sub(at).normalize() }; list.push(b); inv.push(new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2])); }
     this.group = new THREE.Group(); this.group.name = 'hound'; const sk = this.skel = new THREE.Skeleton(list, inv); this.mats = [hideMaterial(this.U), hairMaterial(this.U)]; this.hide = new THREE.SkinnedMesh(S.hide, this.mats[0]); this.hair = new THREE.SkinnedMesh(S.hair, this.mats[1]);
     for (const m of [this.hide, this.hair]) { m.bind(sk, new THREE.Matrix4()); m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); } this.hide.castShadow = true; const n = S.hide.index.count; this.hide.onBeforeShadow = (r, o, c, sc) => { if (sc.isOrthographicCamera) o.geometry.setDrawRange(0, 0); }; this.hide.onAfterShadow = (r, o) => o.geometry.setDrawRange(0, n);     // none by the moon: its shadows are drawn once and kept
     this.leg = {}; for (const l of LEGS) { const s = l[1], c = CH[l[0]].map(k => this.B[k + s]), root = c[0].at, L = V().subVectors(c[4].at, root), u = L.clone().normalize(), w = V(0, 0, 1).addScaledVector(u, -u.z).normalize(), len = [], ang = []; for (let i = 0; i < 4; i++) { const v = V().subVectors(c[i + 1].at, c[i].at); len.push(v.length()); ang.push(Math.atan2(v.dot(w), v.dot(u))); } this.leg[l] = { l, s: s === 'L' ? 1 : -1, fore: l[0] === 'F', c, len, ang, sum: len.reduce((a, b) => a + b), foot: { p: V(), from: V(), to: V(), u: 1, dur: 0.3, lift: 0.1, y: 0, tip: 0, yaw: 0, yaw0: 0, h: V() } }; }
     this.F = { x: 0, y: 0, z: 0 }; this.R = { x: 0, y: 0, z: 0 }; this.vx = this.vz = 0; this.speed = 0; this.phase = 0; this.t = Math.random() * 50; this.yaw = 0; this.bend = 0; this.step = null; this.off = [...GAIT.walk]; this.nose = V(); this.headAt = V(); this.earT = [0, 0]; this.ear = [0, 0]; this.nextEar = 1; this.lid = 0; this.nextLid = 3; this.sn = 0; this.tail = [0, 0, 0, 0]; this.lastYaw = 0; this.panting = 0;
-    // what the body should be doing (w) and is doing (c). low: how far shoulders / hips sink; nose: how high it carries its nose; dip: how steeply the head points down; hy, hr: head turned, tilted; bris: hackles; ears -1 flat .. 1 up; reach 0..1: how far the neck is stretched; side: leans; sniff: how busy the nose is
-    this.w = { lowF: 0.10, lowR: 0.06, nose: 0.92, dip: 0.35, hy: 0, hr: 0, bris: 0, ears: 0, jaw: 0, reach: 0.9, side: 0, sniff: 0.2, crouch: 0, rate: 4 }; this.c = { ...this.w };
+    // what the body should be doing (w) and is doing (c). low: how far shoulders / hips sink; nose: how high it carries its nose; dip: how steeply the head points down; hy, hr: head turned, tilted; bris: hackles; ears -1 flat .. 1 up; reach 0..1: how far the neck is stretched; side: leans; sway: how far the head swings from side to side; wide: stands with its legs apart, the shoulder blades up above the head; sniff: how busy the nose is
+    this.w = { lowF: 0.10, lowR: 0.06, nose: 0.92, dip: 0.35, hy: 0, hr: 0, bris: 0, ears: 0, jaw: 0, reach: 0.9, side: 0, sway: 0, wide: 0, sniff: 0.2, crouch: 0, rate: 4 }; this.c = { ...this.w };
   }
   want(o) { Object.assign(this.w, o); }
-  home(L, out) { const a = L.fore ? this.F : this.R, y = L.fore ? this.yaw + this.bend * 0.5 : this.yaw - this.bend * 0.5, sy = Math.sin(y), cy = Math.cos(y), lx = L.s * (L.fore ? 0.122 : 0.114) * (1 + 0.35 * this.c.crouch), lz = L.fore ? -0.02 + 0.05 * this.c.crouch : 0.0 - 0.07 * this.c.crouch; return out.set(a.x + cy * lx + sy * lz, 0, a.z - sy * lx + cy * lz); }
+  home(L, out) { const a = L.fore ? this.F : this.R, y = L.fore ? this.yaw + this.bend * 0.5 : this.yaw - this.bend * 0.5, sy = Math.sin(y), cy = Math.cos(y), lx = L.s * (L.fore ? 0.122 : 0.114) * (1 + 0.35 * this.c.crouch + (L.fore ? 1.0 : 0.6) * this.c.wide), lz = L.fore ? -0.02 + 0.05 * this.c.crouch : 0.0 - 0.07 * this.c.crouch; return out.set(a.x + cy * lx + sy * lz, 0, a.z - sy * lx + cy * lz); }
   // put it somewhere, standing
   land(x, z, yaw) { this.F.x = x; this.F.z = z; this.R.x = x - Math.sin(yaw) * WB; this.R.z = z - Math.cos(yaw) * WB; this.yaw = this.lastYaw = yaw; this.speed = this.vx = this.vz = 0; this.bend = 0; for (const l of LEGS) { const f = this.leg[l].foot; this.home(this.leg[l], f.p); f.p.x += rnd(-0.03, 0.03); f.p.z += rnd(-0.05, 0.05); f.from.copy(f.p); f.to.copy(f.p); f.u = 1; f.yaw = f.yaw0 = yaw; f.y = f.tip = 0; } Object.assign(this.c, this.w); }
   shift(dx, dz) { for (const q of [this.F, this.R]) { q.x += dx; q.z += dz; } for (const l of LEGS) { const f = this.leg[l].foot; for (const v of [f.p, f.from, f.to]) { v.x += dx; v.z += dz; } } }
@@ -149,18 +150,18 @@ export class Body {
     this.sn += dt * lerp(1.2, 5.5, c.sniff) * 2 * PI; U.uFlare.value = lerp(0.35 + 0.35 * br, Math.pow(0.5 + 0.5 * Math.sin(this.sn), 2) * 1.5, clamp(c.sniff * 1.4)); U.uBris.value = c.bris;
     if ((this.nextLid -= dt) < 0) { this.nextLid = rnd(2.5, 8); this.lid = 1; } this.lid = Math.max(0, this.lid - dt * 5.5); U.uLid.value = Math.sin(PI * this.lid) + 0.10;
     const ph = this.phase * 2 * PI, amp = clamp(v / 1.4), bob = (-0.012 * amp * Math.cos(ph * 2) * (1 - run)) + 0.05 * run * Math.sin(ph + 0.6), fl = run * 0.34 * Math.sin(ph + 1.9);
-    const yF = YC - c.lowF + bob + 0.05 * run * Math.sin(ph) - 0.03 * run + 0.004 * br, yR = YP - c.lowR + bob * 0.8 - 0.05 * run * Math.sin(ph) - 0.06 * run + 0.002 * br, pitch = Math.atan2((YP - yR) * -1 + (YC - yF), WB), sway = 0.018 * amp * Math.sin(ph) + 0.010 * Math.sin(t * 0.47) * (1 - amp) + c.side;
+    const yF = YC - c.lowF + bob + 0.05 * run * Math.sin(ph) - 0.03 * run + 0.004 * br, yR = YP - c.lowR + bob * 0.8 - 0.05 * run * Math.sin(ph) - 0.06 * run + 0.002 * br, pitch = Math.atan2((YP - yR) * -1 + (YC - yF), WB), sway = 0.018 * amp * Math.sin(ph) + 0.010 * Math.sin(t * 0.47) * (1 - amp) + c.side + 0.05 * c.sway * Math.sin(t * 1.05 - 0.7);
     const qC = turn(pitch - fl * 0.55, this.yaw + this.bend * 0.5, sway, this._qC ||= Q()), qP = turn(pitch + fl, this.yaw - this.bend * 0.5, -sway * 0.8 + 0.03 * amp * Math.sin(ph + 0.5), this._qP ||= Q()), aC = (this._aC ||= V()).set(F.x + Math.cos(this.yaw) * sway * 0.6, yF, F.z - Math.sin(this.yaw) * sway * 0.6), aP = (this._aP ||= V()).set(R.x, yR, R.z);
     const C = (at, out) => out.set(at.x, at.y - YC, at.z - FZ).applyQuaternion(qC).add(aC), H = (at, out) => out.set(at.x, at.y - YP, at.z - RZ).applyQuaternion(qP).add(aP), N = this.B, chest = N.chest, pel = N.pelvis, sp = N.spine;
     chest.q.copy(qC); C(chest.at, chest.p); pel.q.copy(qP); H(pel.at, pel.p); C(sp.at, _a); H(sp.at, _b); sp.p.addVectors(_a, _b).multiplyScalar(0.5); sp.q.copy(qC).slerp(qP, 0.5);
     this.neck(dt, qC, C, look); this.tailTo(dt, H, qP, v);
     for (const l of LEGS) this.legTo(this.leg[l], L => (L.fore ? C : H), L => (L.fore ? qC : qP));
-    for (const n of this.names) { const b = N[n]; b.b.matrixWorld.compose(b.p, b.q, ONE); } this.skel.update();
+    const g = c.wide; for (const n of this.names) { const b = N[n], k = n === 'chest' ? _e.set(1 + 0.42 * g, 1, 1) : n.startsWith('scap') ? _e.set(1 + 0.3 * g, 1 + 0.35 * g, 1) : ONE; b.b.matrixWorld.compose(b.p, b.q, k); } this.skel.update();
   }
   // neck and head: the nose is wanted at a height, the head at a slope and a turn; the neck does what is needed for it
   neck(dt, qC, C, look) {
     const { c, B: N } = this, t = this.t; let hy = c.hy, dip = c.dip; if (look) { const e = this.headAt; const a = Math.atan2(look.x - e.x, look.z - e.z), d = Math.hypot(look.x - e.x, look.z - e.z); hy = clamp(wrap(a - this.yaw - this.bend * 0.5), -1.35, 1.35); dip = clamp(Math.atan2(e.y - look.y, d), -0.6, 1.0) * (look.k ?? 1) + dip * (1 - (look.k ?? 1)); }
-    this.hy = damp(this.hy ?? hy, hy, 5, dt); this.dip = damp(this.dip ?? dip, dip, 5, dt); hy = this.hy + 0.02 * Math.sin(t * 0.9) + 0.012 * Math.sin(t * 2.3); dip = this.dip + 0.014 * Math.sin(t * 1.3) + c.sniff * 0.05 * Math.sin(this.sn * 0.5);
+    this.hy = damp(this.hy ?? hy, hy, 5, dt); this.dip = damp(this.dip ?? dip, dip, 5, dt); hy = this.hy + 0.34 * c.sway * Math.sin(t * 1.05) + 0.02 * Math.sin(t * 0.9) + 0.012 * Math.sin(t * 2.3); dip = this.dip + 0.014 * Math.sin(t * 1.3) + c.sniff * 0.05 * Math.sin(this.sn * 0.5);
     const n1 = N.neck1, n2 = N.neck2, h = N.head, base = this.yaw + this.bend * 0.5; C(n1.at, n1.p); const HL = 0.434, NL = 0.405 * lerp(0.75, 1, c.reach), yb = c.nose + HL * Math.sin(dip) + 0.01 * Math.sin(t * 0.7), s = clamp((yb - n1.p.y) / NL, -0.97, 0.97), el = Math.asin(s), arch = 0.18 + 0.35 * (1 - c.reach) + 0.25 * clamp(-s);
     // rest slopes of the two neck bones and the skull (up is negative about x)
     const r1 = Math.atan2(n2.at.y - n1.at.y, n2.at.z - n1.at.z), r2 = Math.atan2(h.at.y - n2.at.y, h.at.z - n2.at.z), r3 = 0.2559; turn(r1 - (el + arch), base + hy * 0.38, 0, n1.q); n2.p.copy(n2.at).sub(n1.at).applyQuaternion(n1.q).add(n1.p); turn(r2 - (el - arch), base + hy * 0.72, c.hr * 0.4, n2.q); h.p.copy(h.at).sub(n2.at).applyQuaternion(n2.q).add(n2.p); turn(dip - r3, base + hy, c.hr + 0.02 * Math.sin(t * 0.6), h.q);
@@ -173,7 +174,7 @@ export class Body {
   // One leg: hip and paw are given, the four bones between them fold like a carpenter's rule, all joints together
   legTo(L, frame, quat) {
     const N = this.B, f = L.foot, C = frame(L), q0 = quat(L), root = L.c[0], ball = _a.copy(f.p); ball.y = 0.046 + f.y; const s = L.s > 0 ? 'L' : 'R'; let hip = C(root.at, _b);
-    if (L.fore) { const sc = N['scap' + s], fw = (f.p.x - hip.x) * Math.sin(this.yaw) + (f.p.z - hip.z) * Math.cos(this.yaw); sc.q.copy(q0).multiply(turn(clamp(-fw * 0.42, -0.3, 0.3) - 0.35 * this.c.lowF, 0, 0, _q)); C(sc.at, sc.p); sc.p.y += 0.12 * this.c.lowF; hip.copy(root.at).sub(sc.at).applyQuaternion(sc.q).add(sc.p); }
+    if (L.fore) { const sc = N['scap' + s], fw = (f.p.x - hip.x) * Math.sin(this.yaw) + (f.p.z - hip.z) * Math.cos(this.yaw); sc.q.copy(q0).multiply(turn(clamp(-fw * 0.42, -0.3, 0.3) - 0.35 * this.c.lowF, 0, 0, _q)); C(sc.at, sc.p); sc.p.y += 0.12 * this.c.lowF + 0.075 * this.c.wide; { const o = L.s * 0.045 * this.c.wide; sc.p.x += Math.cos(this.yaw) * o; sc.p.z -= Math.sin(this.yaw) * o; } hip.copy(root.at).sub(sc.at).applyQuaternion(sc.q).add(sc.p); }
     const D = _e.subVectors(ball, hip), dist = Math.min(D.length(), L.sum * 0.985); D.normalize(); let lo = 0.02, hi = 2.6; const sum = (k, o) => { let x = 0, y = 0; for (let i = 0; i < 4; i++) { x += L.len[i] * Math.cos(L.ang[i] * k); y += L.len[i] * Math.sin(L.ang[i] * k); } o[0] = x; o[1] = y; return Math.hypot(x, y); }, o = this._o ||= [0, 0]; for (let i = 0; i < 14; i++) { const k = (lo + hi) / 2; if (sum(k, o) > dist) lo = k; else hi = k; } const fold = (lo + hi) / 2; sum(fold, o); const lean = Math.atan2(o[1], o[0]);
     const fwd = _f.set(0, 0, 1).applyQuaternion(q0); fwd.addScaledVector(D, -fwd.dot(D)).normalize(); const side = this._s ||= V(), at = this._at ||= V(); side.crossVectors(fwd, D).normalize(); if (side.dot(_c.set(1, 0, 0).applyQuaternion(q0)) < 0) side.negate(); const sd = this._sd ||= V(); at.copy(hip);
     for (let i = 0; i < 4; i++) { const b = L.c[i], a = L.ang[i] * fold - lean, d = (this._dd ||= V()).copy(D).multiplyScalar(Math.cos(a)).addScaledVector(fwd, Math.sin(a)); sd.copy(side); basis(b.dir ||= V().subVectors(L.c[i + 1].at, b.at).normalize(), X, _m); basis(d, sd, _n); b.q.setFromRotationMatrix(_n.multiply(_m.transpose())); b.p.copy(at); at.addScaledVector(d, L.len[i]); }
@@ -184,8 +185,8 @@ export class Body {
 }
 
 // ---------- how it carries itself ----------
-const NEUTRAL = { lowF: 0.08, lowR: 0.05, nose: 0.96, dip: 0.3, hy: 0, hr: 0, bris: 0, ears: 0.3, jaw: 0.03, reach: 0.8, side: 0, sniff: 0.25, crouch: 0, rate: 4 }, NOSE = { ...NEUTRAL, lowF: 0.20, lowR: 0.06, nose: 0.13, dip: 1.0, reach: 1, ears: -0.1, sniff: 1 }, TROT = { ...NEUTRAL, lowF: 0.12, lowR: 0.09, nose: 0.80, dip: 0.22, reach: 1, ears: -0.35, sniff: 0.1 }, PERK = { ...NEUTRAL, lowF: 0.03, lowR: 0.03, nose: 1.16, dip: 0.16, reach: 0.62, ears: 1, sniff: 0.5, rate: 9 };
-const GATHER = { ...NEUTRAL, lowF: 0.32, lowR: 0.20, nose: 0.62, dip: 0.1, bris: 1, ears: -1, jaw: 0.12, reach: 0.72, sniff: 0, crouch: 1, rate: 9 }, CHARGE = { ...NEUTRAL, lowF: 0.17, lowR: 0.13, nose: 0.80, dip: 0.05, bris: 1, ears: -1, jaw: 0.34, reach: 1, sniff: 0, rate: 10 }, SKID = { ...NEUTRAL, lowF: 0.10, lowR: 0.34, nose: 1.02, dip: 0.12, bris: 1, ears: -0.8, jaw: 0.2, reach: 0.85, sniff: 0, crouch: 0.9, rate: 12 }, SMELL = { ...NEUTRAL, lowF: 0.05, lowR: 0.05, nose: 1.12, dip: 0.05, bris: 0.35, ears: 0.4, reach: 1, sniff: 1, rate: 5 }, DIG = { ...NEUTRAL, lowF: 0.26, lowR: 0.03, nose: 0.28, dip: 0.9, reach: 0.9, ears: 0.2, sniff: 0.7, crouch: 0.4, rate: 8 };
+const NEUTRAL = { lowF: 0.08, lowR: 0.05, nose: 0.96, dip: 0.3, hy: 0, hr: 0, bris: 0, ears: 0.3, jaw: 0.03, reach: 0.8, side: 0, sway: 0, wide: 0, sniff: 0.25, crouch: 0, rate: 4 }, NOSE = { ...NEUTRAL, lowF: 0.20, lowR: 0.06, nose: 0.13, dip: 1.0, reach: 1, ears: -0.1, sniff: 1 }, TROT = { ...NEUTRAL, lowF: 0.12, lowR: 0.09, nose: 0.80, dip: 0.22, reach: 1, ears: -0.35, sniff: 0.1 }, PERK = { ...NEUTRAL, lowF: 0.03, lowR: 0.03, nose: 1.16, dip: 0.16, reach: 0.62, ears: 1, sniff: 0.5, rate: 9 };
+const GATHER = { ...NEUTRAL, lowF: 0.32, lowR: 0.20, nose: 0.62, dip: 0.1, bris: 1, ears: -1, jaw: 0.12, reach: 0.72, sniff: 0, crouch: 1, wide: 1, rate: 9 }, CHARGE = { ...NEUTRAL, lowF: 0.17, lowR: 0.13, nose: 0.80, dip: 0.05, bris: 1, ears: -1, jaw: 0.34, reach: 1, sniff: 0, wide: 0.6, rate: 10 }, SKID = { ...NEUTRAL, lowF: 0.10, lowR: 0.34, nose: 1.02, dip: 0.12, bris: 1, ears: -0.8, jaw: 0.2, reach: 0.85, sniff: 0, crouch: 0.9, wide: 0.9, rate: 12 }, SMELL = { ...NEUTRAL, lowF: 0.05, lowR: 0.05, nose: 1.12, dip: 0.05, bris: 0.35, ears: 0.4, reach: 1, sniff: 1, rate: 5 }, DIG = { ...NEUTRAL, lowF: 0.26, lowR: 0.03, nose: 0.28, dip: 0.9, reach: 0.9, ears: 0.2, sniff: 0.7, crouch: 0.4, rate: 8 };
 
 // ---------- the animal's mind ----------
 // act.kind: off (not on the floor) | wait (soon) | trail (nose down, where you have walked) | flank (round the island, to be there first) | stand (a meeting: it looks at you, you look at it) | come | brake | nose (a hand's breadth away) | bite | leave | door (you have shut one) | pass (seen in passing)
@@ -218,7 +219,7 @@ export class Hound extends Fear {
     const at = V(d.q.x, 0.4, d.q.z); this.snd('hound_scrape', 0.7 + 0.5 * k, rnd(0.92, 1.05), at); this.later = [[this.age + 1.5, () => this.snd('hound_sniff', 0.8, 1, at)], [this.age + 2.6, () => this.snd('hound_scrape', 0.6 + 0.4 * k, 1.05, at)]]; if (!this.seen(d.q.x, 0.5, d.q.z)) this.floor.mark(d.q.id); return true;
   }
   reset() {
-    const G = this.G, own = !this.guest; super.reset(); this.show(false); this.floor.clear(); this.later = null; this.lampsBack(); if (G) { G.beams.free('hound'); if (own || this.touched) this.picture0(); } this.blank(); const c = this.body; c.want(NEUTRAL); Object.assign(c.c, c.w);
+    const G = this.G, own = !this.guest; super.reset(); this.show(false); this.floor.clear(); this.later = null; this.undim(); this.ambBack(); this.lampsBack(); if (G) { G.beams.free('hound'); if (own || this.touched) this.picture0(); } this.blank(); const c = this.body; c.want(NEUTRAL); Object.assign(c.c, c.w);
   }
   picture0() { const G = this.G; if (!this.touched) return; this.touched = false; for (const n of ['dread', 'breath', 'shake']) G.fx[n] = 0; G.audio.set('o_fear', 0); }
 
@@ -285,7 +286,7 @@ export class Hound extends Fear {
     const was = this.m; this.m = clamp(this.m + r * dt); if (was < 0.5 && this.m >= 0.5) this.snd('hound_dig', 0.7); if (this.m >= 1) return this.come(); if (this.eyed && this.d < 10) this.enough += dt / need * (this.pv > 0.3 && this.near < 0 ? 1.15 : 0.9);
     // it keeps its distance: comes on when you go back, gives way for nobody
     const keep = lerp(4.0, 2.9, pr); if (A.off > 0) { A.off -= dt; b.back(0.75, dt, W); } else if (!this.los) { this.lost += dt; const g = this.goTo(q.x, q.z, lerp(1.6, 2.2, pr), dt, 2.2); if (g === -1) return this.shutOut(); if (this.lost > 9) return this.set('trail'); } else { this.lost = 0; if (this.d > keep + (A.walk ? 0 : 0.7)) { A.walk = true; const v = this.eyed ? clamp(this.pv + 0.15, 0.55, 1.25) : 1.95; const g = this.goTo(q.x, q.z, this.d > 7 ? 1.7 : v, dt, 1.4); if (g === -1) return this.shutOut(); } else { A.walk = false; b.face(this.toYou(), dt, W); } }
-    this.keepOff(); this.eyes = this.look(); const m = this.m; if ((A.tilt = (A.tilt ?? 2.2) - dt) < -1.6) A.tilt = rnd(3, 6); b.want({ ...NEUTRAL, lowF: 0.09 + 0.17 * m, lowR: 0.05 + 0.03 * m, nose: lerp(1.0, 0.72, m), dip: 0.2, bris: ss(0.2, 0.85, m), ears: lerp(0.9, -1, ss(0.2, 0.75, m)), reach: lerp(0.72, 1, m), crouch: 0.6 * m, jaw: 0.10 * ss(0.5, 1, m), hr: A.tilt < 0 ? 0.24 * (1 - m) : 0, sniff: 0.35 }); this.sniffing(dt, 1.6);
+    this.keepOff(); this.eyes = this.look(); const m = this.m; if ((A.tilt = (A.tilt ?? 2.2) - dt) < -1.6) A.tilt = rnd(3, 6); b.want({ ...NEUTRAL, lowF: 0.15 + 0.15 * m, lowR: 0.08 + 0.03 * m, nose: lerp(0.66, 0.56, m), dip: 0.2, wide: lerp(0.75, 1, m), sway: this.eyed ? lerp(1, 0.35, m) : 0.4, bris: ss(0.2, 0.85, m), ears: lerp(0.9, -1, ss(0.2, 0.75, m)), reach: lerp(0.72, 1, m), crouch: 0.6 * m, jaw: 0.10 * ss(0.5, 1, m), hr: A.tilt < 0 ? 0.24 * (1 - m) : 0, sniff: 0.35 }); this.sniffing(dt, 1.6);
     if (this.enough >= 1 && this.m < 0.6 || A.t > 32 && this.m < 0.5) { this.rounds--; this.snd('hound_snort', 0.7, 0.9); this.set('leave'); }
   }
   // it gathers itself (that can be heard, and seen), and then there is no time left but for one thing
@@ -295,7 +296,7 @@ export class Hound extends Fear {
     b.want(CHARGE); const r = this.goTo(q.x, q.z, lerp(6.6, 8, this.pressure), dt, 0.6); if (this.held > 0.1 && this.d < 3.1 && this.los) { this.snd('hound_skid', 1.2); this.P.kick(-0.012, 0, 0); this.set('brake'); return; }
     if (this.d < 1.42 && this.los) return this.bite(); this.keepOff(); if (r === -1) return this.shutOut(); if (A.t > 7) { if (this.d < 1.9 && !this.eyed) return this.bite(); this.m = 0.3; this.enough = 0.6; this.set('stand'); }
   }
-  keepOff() { const F = this.body.F, q = this.P.pos, d = Math.hypot(F.x - q.x, F.z - q.z); if (d < CLEAR) { const k = (CLEAR - d) / (d || 1); this.body.shift((F.x - q.x) * k, (F.z - q.z) * k); this.world.move(F, 0, 0, 0.19, 1.2); this.body.drag(this.world, 0.19); } }
+  keepOff(CLEAR = 1.12) { const F = this.body.F, q = this.P.pos, d = Math.hypot(F.x - q.x, F.z - q.z); if (d < CLEAR) { const k = (CLEAR - d) / (d || 1); this.body.shift((F.x - q.x) * k, (F.z - q.z) * k); this.world.move(F, 0, 0, 0.19, 1.2); this.body.drag(this.world, 0.19); } }
   bite() {
     if (!this.guest) return this.catch(); const p = this.P, c = this.G.settings.calm ? 0.4 : 1; if (this.act.hit) return; p.kick(0.05 * c, 0.05 * c * (Math.random() < 0.5 ? -1 : 1), 0.05 * c); this.snd('hound_teeth', 1.1); this.rounds = 0; this.m = 0; this.set('leave', { fast: 2.5 }); this.hurt(); }
   // you have shut a door. It knows which
@@ -331,7 +332,17 @@ export class Hound extends Fear {
 
   // ---------- the last corridor ----------
   // The rule is turned round. It walks at your heels as long as it sees your back; who looks round at it is what it has been hunting all night.
-  face() { if (this.state === 'grab') return; this.show(false); super.face(); this.active = this.group.visible = true; this.blank(); this.harmless = false; this.keepLamps(); this.pressure = 0.6; this.E = { s: 'wait', t: 0, n: 0, look: 0, still: 0 }; this.set('off'); }
+  face() { if (this.state === 'grab') return; this.show(false); this.undim(); this.ambBack(); super.face(); this.active = this.group.visible = true; this.blank(); this.harmless = false; this.keepLamps(); this.pressure = 0.6; this.E = { s: 'wait', t: 0, n: 0, look: 0, still: 0 }; this.set('off'); }
+  // While it hunts most lamps are out. A few are left, metres apart, and some of those are failing: it walks in and out of them. The torch has to do the rest
+  dim() {
+    const gap = [5, 5.6, 6.8, 7.8][this.level] || 5.6, q = this.P.pos, kept = [], L = this.world.lamps.filter(l => l.zone !== 'exit' && !l.dead); this.out = L.map(l => [l, l.goal, l.rate, l.flicker]); this.ownsLamps = true;
+    for (const l of L.map(l => [Math.random() - (l.lost ? 0 : 0.35), l]).sort((a, b) => a[0] - b[0]).map(a => a[1])) if (Math.hypot(l.x - q.x, l.z - q.z) > 2.6 && kept.every(k => Math.hypot(k.x - l.x, k.z - l.z) > gap)) kept.push(l);
+    this.kept = kept.map((l, i) => ({ l, f: l.lost || i % 3 === 1 ? 0.5 : 0 })); let n = 0; for (const l of L.sort((a, b) => Math.hypot(a.x - q.x, a.z - q.z) - Math.hypot(b.x - q.x, b.z - q.z))) { const k = this.kept.find(o => o.l === l); if (!k && l.goal > 0.2 && n++ < 2) this.G.audio.play('panel_die', { pos: V(l.x, l.y, l.z), gain: 0.8 }); l.goal = k ? (k.f ? 0.45 : 0.55) : 0; l.rate = k ? 5 : 16; l.flicker = k ? k.f : 0; }
+  }
+  // the one it stands under feels its temper
+  failing() { const F = this.body.F; for (const { l, f } of this.kept) l.flicker = this.on && !this.harmless && Math.hypot(l.x - F.x, l.z - F.z) < 3 ? Math.max(f, 0.8 * this.m) : f; }
+  undim() { if (!this.out) return; for (const [l, g, r, f] of this.out) if (!l.dead) Object.assign(l, { goal: g, rate: r, flicker: f }); this.out = this.kept = null; this.ownsLamps = false; }
+  ambBack() { if (!this.amb) return; this.world.setAmbient(this.amb); this.amb = null; this.dk = 0; }
   keepLamps() { this.saved ||= this.world.lamps.filter(l => l.zone === 'exit').map(l => [l, l.goal, l.rate, l.flicker]); }
   lampsBack() { if (!this.saved) return; for (const [l, g, r, f] of this.saved) Object.assign(l, { goal: g, rate: r, flicker: f }); this.saved = null; }
   corridor(dt, t) {
@@ -339,23 +350,26 @@ export class Hound extends Fear {
     if (E.s === 'wait') { // first it is behind the door you came through
       const D = [[0.8, 'hound_scrape', 1], [2.4, 'hound_sniff', 1], [4.2, 'hound_scrape', 1.3], [6.2, 'hound_sniff', 1.1], [11, 'hound_scrape', 1.2], [17, 'hound_sniff', 1]]; if (E.n < D.length && E.t > D[E.n][0]) { const s = D[E.n++]; this.snd(s[1], s[2], 1, at(26.1)); if (s[1] === 'hound_scrape' && E.n === 3) this.light(28, 0.75); }
       if (E.t > 2.2 && q.x > 31 && east > 0.25) { this.put(27.05, 16.1, PI / 2); E.s = 'heel'; E.t = 0; E.lead = 4; this.snd('hound_snort', 0.9); this.light(28, 0.8); } return; }
-    if (E.s === 'done') { b.want(this.act.t < 1.2 ? NEUTRAL : TROT); if (this.act.t > 0.9) this.goTo(27.4, 16.1, this.act.t < 2.5 ? 1.1 : 1.7, dt, 0.5); this.m = 0; if (F.x < 28.4 && !E.out) { E.out = 1; this.light(null, 0); } this.keepOff(); return; }
-    const back = this.cos < 0.5, dist = this.d, end = q.x > 39.6; if (!back && dist < 14) E.look += dt; else E.look = Math.max(0, E.look - dt * 1.5); const A = this.act;
+    if (E.s === 'done') { b.want(this.act.t < 1.2 ? NEUTRAL : TROT); if (this.act.t > 0.9) this.goTo(27.4, 16.1, this.act.t < 2.5 ? 1.1 : 1.7, dt, 0.5); this.m = 0; if (F.x < 28.4 && !E.out) { E.out = 1; this.light(null, 0); } this.keepOff(0.5); return; }
+    const back = east > 0.35 || this.d > 14, dist = this.d, end = q.x > 39.6; if (!back && dist < 14) E.look += dt; else E.look = Math.max(0, E.look - dt * 1.5); const A = this.act;
     if (E.s === 'come') { // you looked too long, or you ran
       this.eyes = this.look(); if (A.t < 0.75) { b.face(this.toYou(), dt, W, 4); b.want(GATHER); return; } b.want(CHARGE); this.goTo(q.x, q.z, 7.2, dt, 0.6); E.ok = back && !this.run ? (E.ok || 0) + dt : 0; if (E.ok > 0.1 && dist < 3.1) { this.snd('hound_skid', 1.2); this.m = 0.45; E.s = 'heel'; E.brake = 0.5; } else if (dist < 1.42) this.catch(); else this.keepOff(); return; }
     this.m = clamp(this.m + (this.run ? 1.3 : !back && E.look > 0.7 ? 0.2 + 0.05 * E.look : -0.3) * dt); if (this.m >= 1) { E.s = 'come'; this.set('come'); this.snd('hound_dig', 1.3); return; }
     if (E.brake > 0) { E.brake -= dt; b.go(this.toYou(), 0, dt, W); b.want(SKID); this.keepOff(); return; }
     // the second time it lets you go on alone, a long way, and then it is there at once
-    if (E.n < 90 && q.x > 33.4 && back) { E.n = 90; E.hold = 1; } if (E.hold && q.x > 36.4) { E.hold = 0; E.rush = 1; this.snd('hound_gallop', 1.1); } if (E.rush && dist < 2.4) { E.rush = 0; this.snd('hound_skid', 0.8); }
-    let want = NEUTRAL; const lead = end ? CLEAR + 0.04 : E.n === 90 && !E.hold ? 1.75 : lerp(3.9, 2.6, ss(31, 34, q.x)); if (!back) { b.face(this.toYou(), dt, W); this.eyes = this.look(); want = { ...NEUTRAL, bris: ss(0.05, 0.8, this.m), ears: lerp(0.9, -1, ss(0.2, 0.7, this.m)), nose: lerp(1, 0.74, this.m), crouch: 0.5 * this.m, lowF: 0.09 + 0.15 * this.m }; if (E.look > 2 && dist > 2.3) this.goTo(q.x, q.z, 0.5, dt, 1.4); }
-    else if (E.hold) { b.face(this.toYou(), dt, W); this.eyes = this.look(); want = PERK; } else if (dist > lead + (E.go ? 0 : 0.35)) { E.go = 1; this.goTo(q.x, end ? clamp(q.z + (q.z > 16.1 ? -0.3 : 0.3), 15.5, 16.7) : q.z, E.rush ? 6.2 : clamp((dist - lead) * 1.6 + this.pv, 0.4, 2.4), dt, 0.9); want = end ? SMELL : NOSE; } else { E.go = 0; b.face(this.toYou(), dt, W); want = end || dist < 2 ? SMELL : NOSE; }
-    this.keepOff(); b.want(want); this.sniffing(dt, end ? 0.5 : 1); if (back && !this.run) { if (!end) { if (this.pv > 0.3 && dist < 14) this.faced = Math.min(0.72, this.faced + this.pv * dt * 0.075); } else if (dist < 2) { E.still = this.pv < 0.3 ? E.still + dt : 0; if (E.still > 0.4) { this.faced = this.faced + dt * (this.faced < 0.7 ? 0.12 : 0.045); if (!E.hand && this.faced > 0.8) { E.hand = 1; p.kick(0.005, 0, 0.008); this.snd('hound_sniff', 1.4); } } } } else this.faced = Math.max(0, this.faced - 0.03 * dt);
-    if (this.faced >= 1) { this.m = 0; E.s = 'done'; this.set('leave'); this.snd('hound_snort', 0.8, 0.85); } const n = [28, 31.4, 34.8, 38.2].reduce((a, x) => (F.x > x - 0.9 ? x : a), 28); this.light(n, 0.85);
+    if (E.n < 90 && q.x > 32.6 && back) { E.n = 90; E.hold = 1; } if (E.hold && q.x > 34.3) { E.hold = 0; E.rush = 1; this.snd('hound_gallop', 1.1); } if (E.rush && dist < 2.4) { E.rush = 0; this.snd('hound_skid', 0.8); }
+    // then it comes up beside you and goes with you to the shut door, until it is sure of you. Then its muzzle is in the picture, by your right arm, and it is up to you not to turn round
+    const near = back && !E.hold && !E.rush && this.m < 0.5 && (end || E.n === 90 && q.x > 34.6); E.by = damp(E.by || 0, near ? 1 : 0, near ? 1.6 : 2.6, dt);
+    let want = NEUTRAL; const lead = E.n === 90 && !E.hold ? 1.5 : lerp(3.4, 2.1, ss(31, 34, q.x)); if (!back) { b.face(this.toYou(), dt, W); this.eyes = this.look(); want = { ...NEUTRAL, wide: 0.8, sway: 0.5, bris: ss(0.05, 0.8, this.m), ears: lerp(0.9, -1, ss(0.2, 0.7, this.m)), nose: lerp(0.8, 0.58, this.m), crouch: 0.5 * this.m, lowF: 0.13 + 0.15 * this.m }; if (dist < 1.5) b.back(1.1, dt, W); else if (E.look > 2 && dist > 2.3) this.goTo(q.x, q.z, 0.5, dt, 1.4); }
+    else if (near && dist < 3.4) {
+      const s = E.side ||= q.z > 16.4 ? -1 : 1, tx = q.x - 0.34 + 0.05 * Math.sin(E.t * 0.8), tz = clamp(q.z + s * 0.56, 15.43, 16.77), dx = tx - F.x, dz = tz - F.z, v = clamp(dx * 2.2 + this.pv, 0, 3.3); if (dx > 0.05 || this.pv > 0.3) b.go(Math.atan2(Math.max(0.5, dx), clamp(dz * 1.4, -0.5, 0.5)), v, dt, W); else b.face(PI / 2, dt, W, 1.2); b.shift(0, clamp(dz, -0.45 * dt, 0.45 * dt));
+      want = { ...SMELL, nose: 1.17 + 0.05 * Math.sin(E.t * 1.7), dip: 0.12, sway: 0.25, hy: -s * -0.32, rate: 3 }; if (!E.first && dx < 0.25) { E.first = 1; this.snd('hound_sniff', 1.5); p.kick(0.004, 0, 0.004); }
+    } else if (E.hold) { b.face(this.toYou(), dt, W); this.eyes = this.look(); want = PERK; } else if (dist > lead + (E.go ? 0 : 0.35)) { E.go = 1; this.goTo(q.x, q.z, E.rush ? 6.2 : clamp((dist - lead) * 1.6 + this.pv, 0.4, 2.4), dt, 0.9); want = NOSE; } else { E.go = 0; b.face(this.toYou(), dt, W); want = dist < 2 ? SMELL : NOSE; }
+    this.keepOff(back ? lerp(CLEAR, 0.5, ss(0, 0.6, E.by)) : 0.7); b.want(want); this.sniffing(dt, end ? 0.45 : 0.8); if (back && !this.run) { if (!end) { if (this.pv > 0.3 && dist < 14) this.faced = Math.min(0.72, this.faced + this.pv * dt * 0.075); } else if (dist < 2) { E.still = this.pv < 0.3 ? E.still + dt : 0; if (E.still > 0.4) { this.faced = this.faced + dt * (this.faced < 0.7 ? 0.12 : 0.045); if (!E.hand && this.faced > 0.8) { E.hand = 1; p.kick(0.007, 0, 0.012); this.snd('hound_snort', 1.1); } } } } else this.faced = Math.max(0, this.faced - 0.03 * dt);
+    if (this.faced >= 1) { this.m = 0; E.s = 'done'; this.set('leave'); this.snd('hound_snort', 0.8, 0.85); } const n = [28, 31.4, 34.8, 38.2].reduce((a, x) => (F.x > x - 0.9 ? x : a), 28); this.light(n, 0.6);
   }
-  // the lamp over it, and the shadow it throws ahead of itself, past you
-  light(x, k) {
-    const E = this.E, G = this.G, B = G.beams; if (E.lamp !== x) { const L = this.world.lamps.filter(l => l.zone === 'exit'); for (const l of L) { const on = x !== null && Math.abs(l.x - x) < 0.5; l.goal = on ? k : 0; l.rate = on ? 14 : 9; l.flicker = 0; if (on) G.audio.play('panel_on', { pos: V(l.x, l.y, l.z), gain: 0.7 }); } E.lamp = x; if (x === null) { B.free('hound'); return; } const b = B.claim('hound'); if (b) { b.level = 0; b.set(1, 14); } }
-    const b = E.lamp && B.list.find(q => q.owner === 'hound'); if (b) { const f = Math.max(26.4, this.on ? this.body.F.x - 3.2 : 26.4); b.aim([f, 1.9, 16.3], [f + 9, 0.2, 16.05], { angle: 0.62, power: 110, distance: 22, decay: 1.15, color: 0xfff4e0, penumbra: 0.8 }); } }      // low, from behind its back: from the ceiling the shadow would fall short of your feet
+  // Only the lamp over it burns: the one you have just left goes out when it has passed, and it brings its light with it
+  light(x, k) { const E = this.E; if (E.lamp === x) return; E.lamp = x; for (const l of this.world.lamps) { if (l.zone !== 'exit') continue; const on = x !== null && Math.abs(l.x - x) < 0.8; l.goal = on ? k : 0; l.rate = on ? 14 : 9; l.flicker = on ? 0.35 : 0; if (on) this.G.audio.play('panel_on', { pos: V(l.x, l.y, l.z), gain: 0.7 }); } }
 
   // ---------- caught ----------
   // It does not tear. It takes you by the coat, lays you down, looks at what it has, and brings you back
@@ -369,14 +383,16 @@ export class Hound extends Fear {
   }
 
   // ---------- what is heard and seen of it ----------
-  tap(L, v) { if (!this.on) return; const f = L.foot.p, r = P.roomAt(f.x, f.z), soft = r?.step === 'carpet', k = clamp(0.35 + v * 0.16) * (soft ? 0.5 : 1); this.G?.audio.play('hound_claw', { pos: V(f.x, 0.03, f.z), gain: k * (L.fore ? 1 : 0.8), rate: (soft ? 0.82 : 1) * rnd(0.93, 1.08) }); if (this.floor.rise > 0.5 && heap(f.x, f.z) > 0.01) this.G?.audio.play('hound_paper', { pos: V(f.x, 0.05, f.z), gain: 0.5 * k }); }
+  tap(L, v) { if (!this.on) return; const f = L.foot.p, r = P.roomAt(f.x, f.z), soft = r?.step === 'carpet', k = clamp(0.35 + v * 0.16) * (soft ? 0.5 : 1) * (this.facing ? 1.7 : 1); this.G?.audio.play('hound_claw', { pos: V(f.x, 0.03, f.z), gain: k * (L.fore ? 1 : 0.8), rate: (soft ? 0.82 : 1) * rnd(0.93, 1.08) }); if (this.floor.rise > 0.5 && heap(f.x, f.z) > 0.01) this.G?.audio.play('hound_paper', { pos: V(f.x, 0.05, f.z), gain: 0.5 * k }); }
   sniffing(dt, every = 1.1) { if ((this.snT -= dt) < 0) { this.snT = every * rnd(0.9, 1.7) + 0.5; this.snd('hound_sniff', this.d < 3 ? 1 : 0.75, rnd(0.95, 1.06)); } }
   picture(dt, G) {
-    const b = this.body, h = b.headAt, p = this.P; if (this.on) { b.far(this.d); let s = 0; if (p.torchOn && this.los) { const e = p.eye, f = G.camera.getWorldDirection(this._f ||= V()), dx = h.x - e.x, dy = h.y - e.y, dz = h.z - e.z, l = Math.hypot(dx, dy, dz) || 1; s = ss(0.84, 0.97, (dx * f.x + dy * f.y + dz * f.z) / l) * clamp(1.5 - l / 16); } b.U.uShine.value = damp(b.U.uShine.value, 0.05 + 1.5 * s, 14, dt); if (this.breath === null || this.breath === undefined) this.breath = G.audio.voice?.('hound_breath', V(h.x, h.y, h.z), { gain: 0.4 }) || false; if (this.breath) { this.breath.move?.(h); this.breath.gain?.(0.3 + 0.7 * b.panting + 0.3 * this.m); } }
+    const b = this.body, h = b.headAt, p = this.P; if (this.on) { b.far(this.d); let s = 0; if (p.torchOn && this.los) { const e = p.eye, f = G.camera.getWorldDirection(this._f ||= V()), dx = h.x - e.x, dy = h.y - e.y, dz = h.z - e.z, l = Math.hypot(dx, dy, dz) || 1; s = ss(0.84, 0.97, (dx * f.x + dy * f.y + dz * f.z) / l) * clamp(1.5 - l / 16); } b.U.uShine.value = damp(b.U.uShine.value, 0.05 + s * lerp(1.6, 26, ss(1.5, 8, this.d)), 14, dt); if (this.breath === null || this.breath === undefined) this.breath = G.audio.voice?.('hound_breath', V(h.x, h.y, h.z), { gain: 0.4 }) || false; if (this.breath) { this.breath.move?.(h); this.breath.gain?.(0.3 + 0.7 * b.panting + 0.3 * this.m + (this.facing ? 1.1 * ss(4.5, 1, this.d) : 0)); } }
+    b.U.uFar.value = ss(1.6, 7.5, this.d); { const W = this.world, k = this.dk = damp(this.dk || 0, this.out ? 1 : 0, 1.6, dt); if (this.out && !this.amb) this.amb = { moon: W.amb.moon, hemi: W.amb.hemi, env: W.amb.env }; if (this.amb) { if (!this.out && k < 0.01) this.ambBack(); else { const a = this.amb, f = 1 - 0.8 * k; W.setAmbient({ moon: a.moon * f, hemi: a.hemi * f, env: a.env * f }); } } }      // less of the city through the blinds too, or the camera opens up until a dark room looks like a lit one
     if (this.guest || this.state === 'cameo' || this.state === 'grab') return; const live = this.on && !this.harmless && this.act.kind !== 'leave', k = live ? ss(13, 3, this.d) : 0, m = live ? this.m : 0; this.dr = damp(this.dr || 0, 0.16 * k + 0.5 * m, 3, dt); if (this.dr > 0.004 || live) { this.touched = true; G.fx.dread = this.dr; G.fx.breath = 0.4 * ss(0.5, 1, m); G.audio.set('o_fear', clamp(0.35 * k + 0.6 * m)); } else this.picture0();
   }
   update(dt, t, G) {
     super.update(dt, t, G); if (!this.active) return; if (this.later) { for (const l of this.later) if (this.age >= l[0]) { l[0] = 1e9; l[1](); } if (this.later.every(l => l[0] > 1e8)) this.later = null; }
+    if (this.state === 'hunt' && !this.guest) { if (!this.out) this.dim(); this.failing(); } else if (this.out && this.state !== 'grab') this.undim();
     this.watch(dt); this.floor.update(dt); if (this.state === 'grab') this.grab(dt); else if (this.facing) this.corridor(dt, t); else { if (this.guest) this.visiting(dt); this.think(dt); if (!this.active) return; }
     if (this.on) { this.body.update(dt, this.eyes); const F = this.body.F, h = this.body.headAt; Object.assign(this.pos, { x: F.x, y: 0, z: F.z, level: 0 }); this.yaw = this.body.yaw; this.head.copy(h); } this.pose = this.act.kind; this.picture(dt, G);
   }
