@@ -23,10 +23,10 @@ export const QUESTIONS = [
   { id: 'lift', ask: 'The lift stops between floors.\nWhat is worst?', short: 'The lift', say: [['Sharing the air', { tight: 3 }], ['What is under the carpet', { fall: 3 }], ['If the lamp stops too', { dark: 3 }], ['If the music goes on', { party: 3 }]] },
   { id: 'tiles', ask: 'What is above the ceiling tiles?', short: 'The ceiling', say: [['Pipes', { deep: 3 }], ['A nest', { small: 3 }], ['Room to crawl', { tight: 2 }], ['A camera', { eyes: 3 }]] },
   { id: 'party', ask: 'What do you avoid at the summer party?', short: 'The party', say: [['Whoever smiles longest', { party: 3 }], ['The running games', { hound: 3 }], ['The nice view', { fall: 3 }], ['Being asked how I feel', { doctor: 3 }]] },
-  { id: 'three', ask: 'You wake at three.\nWhat do you check?', short: 'Three in the morning', say: [['My pulse', { doctor: 3 }], ['The sheets', { small: 3 }], ['The coat on the chair', { fake: 3 }], ['The telephone', { call: 3 }]] },
+  { id: 'three', ask: 'You wake at three.\nWhat do you check?', short: 'Three in the morning', say: [['My pulse', { doctor: 3 }], ['The sheets', { small: 3 }], ['The coat on the chair', { fake: 3 }], ['The telephone', { call: 3, eyes: 1 }]] },
   { id: 'refuse', ask: 'You may refuse one of these.', short: 'What you refused', refuse: true },
   { id: 'desk', ask: 'Who is sitting at desk 14?', short: 'Desk 14', say: [['Nobody', { call: 2, fall: 1 }, 'Nobody now'], ['It is too dark to see', { dark: 3 }, 'You were seen'], ['I would rather not look', { eyes: 3 }, 'That was right'], ['That is only a coat', { fake: 3 }, 'It was a coat']] },
-  { id: 'hear', ask: 'What do you hear now?', short: 'What you heard', say: [['Water', { deep: 3 }], ['Something small', { small: 3 }], ['Breathing', { tight: 3 }], ['Wheels', { doctor: 3 }]] },
+  { id: 'hear', ask: 'What do you hear now?', short: 'What you heard', say: [['Water', { deep: 3 }], ['Something small', { small: 3 }], ['Breathing', { tight: 2, hound: 1 }], ['Wheels', { doctor: 3 }]] },
 ];
 const REFUSE = { dark: 'A switch that does nothing', eyes: 'A room that goes quiet', small: 'A bed that moves', deep: 'A bath with no bottom', tight: 'A desk in a cupboard', hound: 'Steps that keep pace', party: 'A surprise party', doctor: 'An appointment', fake: 'A chair you do not know', call: 'A call from your own number', fall: 'A glass floor' };
 const FIXED = QUESTIONS.filter(q => q.say);
@@ -37,6 +37,8 @@ const TILT = { doctor: 0.09, small: 0.05, party: 0.04, hound: -0.05, tight: 0.03
 export function scores(picks, extra = {}) {
   const s = {}; for (const f of FEARS) { let r = 0; for (const q of FIXED) { const i = picks[q.id]; r += i === undefined ? q.say.reduce((n, a) => n + (a[1][f] || 0), 0) / q.say.length : q.say[i][1][f] || 0; } s[f] = (r - BASE[f].m) / BASE[f].sd + (TILT[f] || 0) + (picks.refuse === f ? 1 : 0) + clamp(extra[f] || 0, 0, 0.9); } return s;
 }
+// The rows stand in another order every night, so that whoever always takes the first one does not get the same night for ever. What is kept is the answer, never its row
+export const shuffled = (list, rnd = Math.random) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 export const order = s => [...FEARS].sort((a, b) => s[b] - s[a]);
 export const offered = (picks, extra) => { const o = order(scores(picks, extra)).slice(0, 4); return FEARS.filter(f => o.includes(f)); };
 export function decide(picks, extra) { const s = scores(picks, extra), o = order(s); return { main: o[0], second: o[1], scores: s }; }
@@ -81,7 +83,7 @@ export class Interview {
   show(lines, o = {}) { this.say(lines, { secs: 1e9, ...o }); this.glowTo = 1; }
   next() {
     this.n++; const q = this.q = QUESTIONS[this.n]; if (!q) return this.finish();
-    this.options = q.refuse ? offered(this.picks, this.behaviour()).map(f => [REFUSE[f], f]) : q.say; this.mode = 'ask'; this.open = false; this.T = 0; this.typed = 0; this.full = q.ask.length; this.sel = -1; this.first = null; this.hover = {}; this.moved = 0; this.tap = false; this.waited = 0; this.dirty = true; this.behind(q.id);
+    this.options = shuffled(q.refuse ? offered(this.picks, this.behaviour()).map(f => [REFUSE[f], f]) : q.say); this.mode = 'ask'; this.open = false; this.T = 0; this.typed = 0; this.full = q.ask.length; this.sel = -1; this.first = null; this.hover = {}; this.moved = 0; this.tap = false; this.waited = 0; this.dirty = true; this.behind(q.id);
   }
   // ---------- what goes on behind you ----------
   behind(id) {
@@ -127,7 +129,7 @@ export class Interview {
   tapped(hit) { if (!this.skip) return hit; if (hit) this.tap = true; if (!this.tap || this.G.input.keys.has('KeyE')) return false; this.tap = false; return true; }
   note(o) { this.notes.push(o); }
   answer(i) {
-    const q = this.q, o = this.options[i], secs = this.askT; this.sel = i; this.picks[q.id] = q.refuse ? o[1] : i; const first = this.first !== null && this.first !== i ? this.options[this.first] : null;
+    const q = this.q, o = this.options[i], secs = this.askT; this.sel = i; this.picks[q.id] = q.refuse ? o[1] : q.say.indexOf(o); const first = this.first !== null && this.first !== i ? this.options[this.first] : null;
     this.answers[q.id] = { secs, first: first?.[0] || null }; if (first && !q.refuse) { for (const f in first[1]) this.extra[f] = (this.extra[f] || 0) + first[1][f] * 0.1; } if (first) this.note({ k: 'changed', q: q.id, short: q.short, from: first[0], to: o[0] }); if (secs > 12) this.extra.doctor = Math.min(0.36, (this.extra.doctor || 0) + 0.12), this.note({ k: 'slow', q: q.id, short: q.short, secs });
     this.mode = 'taken'; this.T = 0; this.dirty = true; this.sound('beep_soft', { pos: this.eyeAt(), gain: 0.55 });
   }
@@ -146,7 +148,7 @@ export class Interview {
   mirror() {
     this.mode = 'mirror'; this.T = 0; this.M = { up: 0, gone: 0, wait: 5 }; this.nap = null; this.G.world.light('ne', 0, { rate: 40 }); this.sound('panel_off', { pos: this.spot('ne'), gain: 1 }); this.black(); this.pale = 0.05;
     this.steps = [[0.7, () => this.zone('se', true, 0.9)], [3.1, () => this.sound('chair_creak', { pos: this.d14(), gain: 0.55 })], [5.9, () => { this.M.gone = 1; this.zone('se', false, 1); }],
-      [6.7, () => { this.pale = 1; const i = this.picks.desk; this.zone('ne', true, 1); this.sound('beep_soft', { pos: this.eyeAt(), gain: 0.5 }); this.turn14(2); this.mode = 'edit'; this.T = 0; this.edit = { from: this.options[i][0], to: this.options[i][2], n: this.options[i][0].length, back: true, w: 0.7 }; this.dirty = true; }]];
+      [6.7, () => { this.pale = 1; const o = this.options[this.sel]; this.zone('ne', true, 1); this.sound('beep_soft', { pos: this.eyeAt(), gain: 0.5 }); this.turn14(2); this.mode = 'edit'; this.T = 0; this.edit = { from: o[0], to: o[2], n: o[0].length, back: true, w: 0.7 }; this.dirty = true; }]];
   }
   // it waits until you look at the glass, but not for ever
   mirrored(dt) { const M = this.M; if (this.T < 2.9 && this.gaze() === null && (M.wait -= dt) > 0) this.T = Math.min(this.T, 0.6); while (this.steps[0] && this.T >= this.steps[0][0]) this.steps.shift()[1](); if (this.mode !== 'mirror') return; M.up = ss(3.2, 4.9, this.T); this.reflect(); }
