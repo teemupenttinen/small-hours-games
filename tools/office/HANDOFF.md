@@ -82,6 +82,7 @@ tight: tight_in tight_out (it breathes) tight_plaster tight_crack tight_press ti
 Start `node tools/office/test/serve.mjs`, then in tools/office/test:
   node look.mjs "mode=office&cp=s2&fear=dark" out.jpg "js run in the page with G and step(secs); return something"
  (cp: floor, s1, s2, s3, exit; without cp the interview.) `node smoke.mjs` runs every fear through its life. lib.mjs has open() for own scripts. Headless, with a faked pointer lock: never take a real mouse. Run at most 2 browsers and one Blender at once, and always close them. G.player.teleport({x,z,yaw}) goes anywhere; G.input.keys.add('KeyW') walks.
+PORT=<n> for both serve.mjs and the scripts: a server of your own. LOGIC=1 draws nothing: the page is there in 8 s and 100 s of game take one, for rules, pace and errors. Without it, on Linux, only what is drawn gets its shaders (FULL=1: load as players do).
 LOOK at your pictures (Read the jpg) and judge them as a hard art director would: would somebody believe this is footage? When several agents work at once: other people's parts are being written at the same time: if the page breaks because of a file that is not yours, wait a minute and try again, and do not repair it.
 
 # Eleven fears, and mixed nights

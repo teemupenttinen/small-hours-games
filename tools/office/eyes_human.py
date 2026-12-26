@@ -1,7 +1,7 @@
-# Human bodies for eyes-bodies.py, made from the MakeHuman base mesh and its shape targets (both released as CC0, see the header of base.obj), as they lie on this computer inside Blender's MPFB add-on.
+# Human bodies for eyes-bodies.py, made from the MakeHuman base mesh and its shape targets (both released as CC0, see the header of base.obj), as they lie on this computer inside Blender's MPFB add-on, or in MPFB=<its data folder>.
 # Only numbers are read: which vertices there are and how far each target moves them. Metres, y up, facing +z, feet on y = 0.
 import os, gzip, json, glob, numpy as np
-D = (glob.glob(os.path.expanduser('~/Library/Application Support/Blender/*/extensions/*/mpfb/data')) + [''])[0]
+D = os.environ.get('MPFB') or (glob.glob(os.path.expanduser('~/Library/Application Support/Blender/*/extensions/*/mpfb/data')) + [''])[0]
 def base():
     V, F, g, G = [], [], '', []
     for l in open(D + '/3dobjs/base.obj'):
