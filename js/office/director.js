@@ -26,6 +26,8 @@ const WORDS = {
   fake: { rule: ['New furniture has come.', 'Touch nothing that', 'was not here before.'], face: ['It has waited for you.', 'Put your hand on it.'], hint: '', know: 'Counts the chairs. Never gets the same number.', head: 'It is only a chair', end: 'Recommended: count the chairs at home.' },
   call: { rule: ['You may hear your name.', 'When it calls you,', 'do not go.'], face: ['It is for you.', 'Answer.'], hint: '', know: 'Leaves the radio on for the voices.', head: 'You answered', end: 'Recommended: call somebody you know. Tonight.' },
   fall: { rule: ['Floors 1 to 6 are closed.', 'Step only where', 'the floor is sound.'], face: ['Nothing to hold.', 'Let go.'], hint: '', know: 'Does not stand near the window. Knows how high it is.', head: 'You have landed', end: 'Recommended: a flat on the ground floor.' },
+  double: { rule: ['Somebody has your badge.', 'Do not meet yourself.', 'Take another way.'], face: ['Stand still.', 'Let it catch up with you.'], hint: '', know: 'Has been seen in places it never went.', head: 'Only one of you left', end: 'Recommended: change the photograph.' },
+  hush: { rule: ['Quiet, please.', 'It cannot see you.', 'It can hear you.'], face: ['It is listening.', 'Call it.'], hint: '', know: 'Closes doors with both hands.', head: 'Nobody heard', end: 'Recommended: leave a tap running.' },
 };
 
 // ---------- paper ----------
