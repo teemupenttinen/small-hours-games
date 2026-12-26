@@ -91,6 +91,11 @@ void main(){ if(textureLod(tO, vUv, 0.).r < .03){ o = vec4(0.); return; } vec2 w
     const a = CELL, b = CELL * 1.414; for (let j = 1; j < GZ - 1; j++) for (let i = 1; i < GX - 1; i++) { const n = j * GX + i; D[n] = Math.min(D[n], D[n - 1] + a, D[n - GX] + a, D[n - GX - 1] + b, D[n - GX + 1] + b); } for (let j = GZ - 2; j > 0; j--) for (let i = GX - 2; i > 0; i--) { const n = j * GX + i; D[n] = Math.min(D[n], D[n + 1] + a, D[n + GX] + a, D[n + GX + 1] + b, D[n + GX - 1] + b); }
     const I = this.obs.image.data; for (let n = 0; n < D.length; n++) I[n] = Math.min(1, D[n]) * 255; this.obs.needsUpdate = true;
   }
+  // the same patches as cover() in the shader: does somebody at x, z stand in the wet?
+  wet(x, z) {
+    if (this.full > 0.999) return 1; const fr = v => v - Math.floor(v), h = (a, b) => { a = fr(a * 0.1031); b = fr(b * 0.103); const d = a * (b + 33.33) + b * (a + 33.33); a += d; b += d; return fr((a + b) * a); }, n = (a, b) => { const i = Math.floor(a), j = Math.floor(b); let f = a - i, g = b - j; f *= f * (3 - 2 * f); g *= g * (3 - 2 * g); return lerp(lerp(h(i, j), h(i + 1, j), f), lerp(h(i, j + 1), h(i + 1, j + 1), f), g); };
+    let c = 0; const e = (n(x * 1.7, z * 1.7) - 0.5) * 1.1 + (n(x * 4.3, z * 4.3) - 0.5) * 0.4; for (const q of this.pat) if (q.z > 0.01) c = Math.max(c, 1 - ss(-0.2, 0.16, Math.hypot(x - q.x, z - q.y) - q.z * (1 + 0.55 * e))); return this.full < 0.001 ? c : Math.max(c, ss(0.8 - this.full, 1.16 - this.full, n(x * 0.62 + 4, z * 0.62 + 4) * 0.72 + n(x * 1.9 + 2, z * 1.9 + 2) * 0.24 + 0.02));
+  }
   room(x, z) { const i = clamp(Math.floor((x - BX.x) / CELL), 0, GX - 1), j = clamp(Math.floor((z - BX.z) / CELL), 0, GZ - 1); return this.dist[j * GX + i]; }
   at(x) { const q = (x - LEAN0) / 0.35; return this.level + this.lean * (q > 30 ? x - LEAN0 : 0.35 * Math.log(1 + Math.exp(q))); }
 
@@ -156,12 +161,13 @@ void main(){
   // ---------- under water: the lamp in the hand reaches a metre or two into brown dark, slice by slice ----------
   murk() {
     const N = 26, g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('no', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: N }, (_, i) => N - 1 - i)), 1)); g.instanceCount = N;
-    const m = this.murkM = new THREE.ShaderMaterial({ ...BLEND, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...this.U, uDim: { value: 1 }, uThick: { value: 1 } }, vertexShader: 'attribute float no; varying vec3 vR; varying float vI; void main(){ vI = no; vR = vec3(position.x/projectionMatrix[0][0], position.y/projectionMatrix[1][1], -1.); float d = .16*pow(1.2, no); gl_Position = projectionMatrix*vec4(vR*d, 1.); }',
-      fragmentShader: OUTS + 'varying vec3 vR; varying float vI; uniform vec4 uTP, uTD, uGlow; uniform float uFrame, uDim, uThick; uniform mat4 projectionMatrix;\n' + COMMON + /* glsl */`
+    const m = this.murkM = new THREE.ShaderMaterial({ ...BLEND, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...this.U, uDim: { value: 1 }, uThick: { value: 1 }, uMeet: { value: 0 } }, vertexShader: 'attribute float no; varying vec3 vR; varying float vI; void main(){ vI = no; vR = vec3(position.x/projectionMatrix[0][0], position.y/projectionMatrix[1][1], -1.); float d = .16*pow(1.2, no); gl_Position = projectionMatrix*vec4(vR*d, 1.); }',
+      fragmentShader: OUTS + 'varying vec3 vR; varying float vI; uniform vec4 uTP, uTD, uGlow; uniform float uFrame, uDim, uThick, uMeet; uniform mat4 projectionMatrix;\n' + COMMON + /* glsl */`
 void main(){ float j = fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*uFrame, vec2(.06711056,.00583715)))), d = .16*pow(1.2, vI+j-.5), dz = d*.182; vec3 p = cameraPosition+(vR*d)*mat3(viewMatrix); gl_FragDepth = .5+.5*(projectionMatrix[2][2]*-d+projectionMatrix[3][2])/d;
-  float n = dn(p.xz*1.6+vec2(uT*.05, p.y*1.7))*.6+dn(p.xy*3.3+vec2(p.z*2.1, -uT*.06))*.4, k = (.95+1.7*n*n)*uThick*length(vR), T = exp(-k*dz);
+  float n = dn(p.xz*1.6+vec2(uT*.05, p.y*1.7))*.6+dn(p.xy*3.3+vec2(p.z*2.1, -uT*.06))*.4, k = (.95+1.7*n*n)*uThick*length(vR), T = exp(-k*dz*(1.-.55*uMeet));
   n *= .75+.5*dn(p.xz*2.6+vec2(uT*.21,-uT*.16)); vec3 L = p-uTP.xyz; float l = length(L), co = dot(L/l, uTD.xyz), b = uTP.w*(smoothstep(.80,.97,co)*.9+smoothstep(.5,.9,co)*.12)/(l*l+.12)*exp(-l*.75);
   float cl = smoothstep(.25,.75,n); vec3 c = vec3(.0010,.0015,.0012)+vec3(.50,.55,.38)*b*mix(.10,.62,cl); if(uGlow.w > .001){ vec3 g = p-uGlow.xyz; float r = length(g); c += vec3(.20,.31,.23)*uGlow.w*exp(-r*.55)*.42/(r*r*.45+.35)*mix(.25,1.5,cl); }
+  { float w = uMeet*smoothstep(1.05, 1.45, d); T *= exp(-22.*w*dz); c *= (1.-.86*uMeet)*(1.-.93*w); }      // behind the face that waits at the door the water goes black
   // what hangs in the water: specks that drift, each in one slice only
   { vec3 q = p*vec3(17.,17.,17.)+vec3(uT*.10, -uT*.16, uT*.07); vec3 i = floor(q), f = fract(q)-.5; float h = dh(i.xy+i.z*37.17); if(h > .86){ vec3 o = vec3(dh(i.yz), dh(i.zx+3.), dh(i.xy+9.))-.5; float r = length(f-o*.6), s = mix(.035, .12, dh(i.xz+5.)); c += (b*9.+.05*uGlow.w)*smoothstep(s, s*.3, r)*vec3(.9,.95,.8); } }
   gl_FragColor = vec4(c*(1.-T)*uDim, T); gInd = vec4(0., 0., 0., T); gNrm = vec4(0., 0., 0., 1.); }` });
@@ -173,7 +179,7 @@ void main(){ float j = fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*uFram
     U.uW.value.set(this.level, this.lean, LEAN0, 0.35); U.uFull.value = this.full; const k = this.level < DEEP[1] ? MURK[1] : this.level < DEEP[2] ? lerp(MURK[1], MURK[2], (this.level - DEEP[1]) / (DEEP[2] - DEEP[1])) : lerp(MURK[2], MURK[3], clamp((this.level - DEEP[2]) / (DEEP[3] - DEEP[2]))); U.uK.value = this.lean > 0.02 ? lerp(k, 4, clamp(this.lean / 0.2)) : k;
     const L = p.torch; U.uTP.value.set(L.position.x, L.position.y, L.position.z, L.intensity / 44); U.uTD.value.set(L.target.position.x - L.position.x, L.target.position.y - L.position.y, L.target.position.z - L.position.z, 0).normalize();
     { const l = this.world.panels(p.eye); for (let i = 0; i < 14; i++) { const q = l[i]; if (q) U.uLamps.value[i].set(q.x, q.y, q.z, q.k * q.power * (this.world.blocked(p.eye.x, 1.6, p.eye.z, q.x, 1.6, q.z) ? 0 : 1)); else U.uLamps.value[i].w = 0; if (i > 5) break; } }
-    if ((this.obsT -= dt) < 0) { this.obsT = 0.5; this.walk(); } this.ripple(dt); this.world.water = this.full > 0.5 && this.level > 0.03 ? this.level : -1;
+    if ((this.obsT -= dt) < 0) { this.obsT = 0.5; this.walk(); } this.ripple(dt); this.world.water = !this.film && this.full > 0.5 && this.level > 0.03 ? this.level : -1;      // film: puddles on another fear's night. The floor stays a floor for everybody else
   }
   dispose() { this.a.dispose(); this.b.dispose(); this.obs.dispose(); }
 }
@@ -202,7 +208,8 @@ vec3 sc; mat3 sf; spine(lp.z, sc, sf); vec3 objectNormal = sf*ln;`).replace('#in
 vec3 q0 = vL; vec4 r1 = relief(tSkin, q0*9., normalize(vLn)), r2 = relief(tSkin, q0*2.6+.3, normalize(vLn)); float mo = dn(q0.xz*14.+q0.y*9.)*.6+dn(q0.xz*39.+q0.y*21.)*.4, ve = pow(1.-abs(dn(q0.xz*17.+q0.y*13.)*2.-1.), 9.)*smoothstep(.35,.7,dn(q0.xz*5.+2.));
 vec3 sk = mix(vec3(.60,.63,.565), vec3(.40,.455,.42), smoothstep(.35,.75,mo)); sk = mix(sk, vec3(.20,.27,.29), ve*.42); sk = mix(sk, vec3(.33,.30,.30), smoothstep(.6,.85,dn(q0.xz*6.+7.))*.35); sk *= mix(.72,1.12,r1.w)*mix(.75,1.1,r2.w);
 sk = mix(sk, vec3(.055,.05,.042), smoothstep(.62,.8,dn(q0.xz*23.+1.)*.7+dn(q0.xz*70.)*.3)*.4*smoothstep(-.3,-1.2,q0.z)); { float hy = q0.z*.985-q0.y*.17, hz = -q0.y*.985-q0.z*.17; sk = mix(sk, vec3(.26,.20,.215), (1.-smoothstep(.006,.017,abs(hy+.0775)))*(1.-smoothstep(.016,.028,abs(q0.x)))*step(.05,hz)*.6); sk = mix(sk, vec3(.20,.17,.20), (1.-smoothstep(.008,.032,length(vec2(abs(q0.x)-.033,(hy+.002)*1.15))))*step(.04,hz)*.5); }
-diffuseColor.rgb = sk*mix(.10,1.,vAo*vAo);`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(.30+.28*(1.-r1.w)+.1*mo, .2, .8);').replace('#include <normal_fragment_maps>', 'normal = normalize(normal+(viewMatrix*vec4(r1.xyz*.35+r2.xyz*.3,0.)).xyz);')
+diffuseColor.rgb = sk*mix(.10,1.,vAo*vAo)*mix(1., .40, smoothstep(-.004,.012,vP.y-flatAt(vP.x))*step(.02,uW.x)*step(uW.y,.01));      // out of the water it is wet, and dark with it
+`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(.30+.28*(1.-r1.w)+.1*mo, .2, .8);').replace('#include <normal_fragment_maps>', 'normal = normalize(normal+(viewMatrix*vec4(r1.xyz*.35+r2.xyz*.3,0.)).xyz);')
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= vAo; reflectedLight.directSpecular *= vAo; reflectedLight.indirectSpecular *= vAo*vAo; { float ed = 1.-saturate(dot(normal, normalize(vViewPosition))); reflectedLight.indirectDiffuse += diffuseColor.rgb*uSelf*vec3(.66,.78,.72)*(.25+ed*ed); }')
         .replace('#include <opaque_fragment>', COMP + '#include <opaque_fragment>');
     }; mat.customProgramCacheKey = () => 'deepbody1';
@@ -279,7 +286,7 @@ class Flotsam {
         const n = i * 1.7 + k.n, sx = Math.sin(f.z * 0.7 + t * 0.05 + n) * 0.03, sz = Math.cos(f.x * 0.6 - t * 0.04 + n) * 0.03; let ax = sx * 0.4, az = sz * 0.4; const push = (x, z, vx, vz, r, s) => { const dx = f.x - x, dz = f.z - z, d2 = dx * dx + dz * dz, R = r + f.r; if (d2 > R * R * 6) return; const g = Math.exp(-d2 / (R * R)); ax += (vx * 1.7 + dx / (Math.sqrt(d2) + 0.05) * Math.hypot(vx, vz) * 1.3) * g * s; az += (vz * 1.7 + dz / (Math.sqrt(d2) + 0.05) * Math.hypot(vx, vz) * 1.3) * g * s; f.va += (dx * vz - dz * vx) * g * s * dt * 3; };
         push(p.pos.x, p.pos.z, pv.x, pv.z, 0.4, 1.2); if (body.on) push(body.head.x, body.head.z, Math.sin(body.yaw) * body.speed, Math.cos(body.yaw) * body.speed, 0.6, 1); if (W.leaning > 0 && f.x > LEAN0 - 3) ax += W.leaning * 1.6 * (W.at(f.x) < H - 0.2 ? 1 : -0.6);
         const e = 0.09, d = W.room(f.x, f.z); if (d < f.r + 0.12) { const gx = W.room(f.x + e, f.z) - W.room(f.x - e, f.z), gz = W.room(f.x, f.z + e) - W.room(f.x, f.z - e), l = Math.hypot(gx, gz) || 1, q = (f.r + 0.12 - d) * 4; ax += gx / l * q; az += gz / l * q; if (d < f.r * 0.6) { f.x += gx / l * dt * 0.4; f.z += gz / l * dt * 0.4; } }
-        const dr = Math.exp(-dt * 0.9); f.vx = clamp((f.vx + ax * dt * af) * dr, -1.6, 1.6); f.vz = clamp((f.vz + az * dt * af) * dr, -1.6, 1.6); f.va = clamp(f.va * dr, -1.5, 1.5); f.x += f.vx * dt; f.z += f.vz * dt; f.a += (f.va + sx) * dt; }
+        const dr = Math.exp(-dt * 0.9); f.vx = clamp((f.vx + ax * dt * af) * dr, -1.6, 1.6); f.vz = clamp((f.vz + az * dt * af) * dr, -1.6, 1.6); f.va = clamp(f.va * dr, -1.5, 1.5); f.x += f.vx * dt; f.z += f.vz * dt; /* nothing big before the door, where the face is */ if (W.lean && f.r > 0.15) f.x = Math.min(f.x, f.r > 0.3 ? 35 : 38.4); f.a += (f.va + sx) * dt; }
       const top = W.at(f.x); let y = -k.o.sink + (k.o.from === 3 ? Math.min(0, W.level - 0.42) * 0 : 0); if (W.lean && top > H - 0.05) y += H - 0.03 - top - f.r * 0.3; X.set(f.x, y, f.z); M.compose(X, Q.setFromEuler(E.set(f.tilt[0], f.a, f.tilt[1])), S); k.m.setMatrixAt(i, M); }); k.m.instanceMatrix.needsUpdate = true; }
   }
 }
@@ -296,17 +303,19 @@ export class Deep extends Fear {
   constructor(scene, assets, world) {
     super(scene, assets, world, INFO); const w = this.water = new Water(scene, world, this.group); this.body = new Body(world, this.group, w, assets.office.deepBody); this.flot = new Flotsam(world, this.group, w); this.drops = new Drops(this.group, w); this.blank();
   }
-  blank() { Object.assign(this, { mode: 'away', T: 0, A: 0, stir: 0, stirHigh: 0, felt: null, way: null, wayT: 0, goalAt: null, breached: false, brushed: 0, patN: 0, patR: new Float32Array(NP), drip: Array.from({ length: 7 }, () => ({ x: 0, z: 0, t: 1 + Math.random() * 3, on: false })), leg: 0, under: false, lift: 0, underT: 0, drown: 0, meet: 0, passT: 6, passes: 0, pass: null, tiltT: -1, told: {}, freed: 0, G0: null, saved: null, camT: 0, side: 1, dread: 0, snd: 0, sigh: 0 }); }
+  blank() { Object.assign(this, { mode: 'away', T: 0, A: 0, stir: 0, stirHigh: 0, felt: null, way: null, wayT: 0, goalAt: null, breached: false, brushed: 0, patN: 0, patR: new Float32Array(NP), drip: Array.from({ length: 7 }, () => ({ x: 0, z: 0, t: 1 + Math.random() * 3, on: false })), leg: 0, under: false, lift: 0, underT: 0, drown: 0, meet: 0, passT: 6, passes: 0, pass: null, tiltT: -1, told: {}, freed: 0, G0: null, saved: null, camT: 0, side: 1, blow: false, rise: null, idle: 15, fear_: 0, fan: 0, dread: 0, snd: 0, sigh: 0 }); }
+  get G() { return this.world.G || window.G; }      // the story may ask for a stage before the world has had its first frame
   get P() { return this.G.player; }
 
   // ---------- called by the story ----------
-  start() { super.start(); this.blank(); this.hold(); }
+  start() { this.reset(); super.start(); this.blank(); this.hold(); }
   // take hold of the player's legs and of the camera. Undone by letGo()
   hold() {
-    const G = this.G || window.G, W = this.world, p = G.player; if (this.held) return; this.held = p; const mv = Object.getPrototypeOf(W).move, pl = Object.getPrototypeOf(p).place, me = this;
-    W.move = function (q, dx, dz, r, h) { if (q === p.pos) { const k = me.wade(dx, dz); dx *= k; dz *= k; } return mv.call(W, q, dx, dz, r, h); }; p.place = function (dt) { pl.call(p, dt); me.lens(dt || 0); };
+    const G = this.G || window.G, W = this.world, p = G.player, me = this; if (this.held) return; this.held = p;
+    const wrap1 = (o, k, make) => { const was = Object.hasOwn(o, k) ? o[k] : null, f = o[k] = make(o[k]); return () => { if (o[k] === f) { if (was) o[k] = was; else delete o[k]; } }; };      // somebody else (director.js) may have a hand on the same thing: theirs is called, and given back
+    const a = wrap1(W, 'move', go => function (q, dx, dz, ...o) { if (q === p.pos && me.held) { const k = me.wade(dx, dz); dx *= k; dz *= k; } return go.call(W, q, dx, dz, ...o); }), b = wrap1(p, 'place', go => function (dt) { go.call(p, dt); if (me.held) me.lens(dt || 0); }); this.undo = () => { a(); b(); };
   }
-  letGo() { if (!this.held) return; delete this.world.move; delete this.held.place; this.held = null; }
+  letGo() { if (!this.held) return; this.undo(); this.held = null; }
   // how much of a step is left in this much water
   wade(dx) { const d = Math.max(0, this.water.full > 0.5 ? this.water.at(this.P.pos.x) : 0); let k = this.under ? 0.74 : d < 0.05 ? 1 : lerp(0.93, 0.6, clamp((d - 0.1) / 0.55)) * lerp(1, 0.86, clamp((d - 0.7) / 0.5)); if (this.water.lean > 0.05 && this.P.pos.x > LEAN0 - 1) k *= dx > 0 ? (this.P.pos.x > 40.3 && this.freed < 3.6 ? 0 : 1.06) : 0.9; return k; }
   omen(k = 0) {      // a drip in front of you, and a dark patch under it that was not there
@@ -330,7 +339,7 @@ export class Deep extends Fear {
   }
   // The other fear of a mixed night: a film of water in patches, drips, and now and then the long shadow under it. No lamps, no legs, no picture: those belong to the main fear
   second(k = 0.5) {
-    if (!(k > 0)) return this.reset(); if (this.active && !this.guest) return; const first = !this.guest, w = this.water; if (this.cam) this.reset(); super.second(k); if (first) { this.blank(); this.state = 'guest'; this.nextT = 7; w.level = 0.006; for (let i = 0; i < NP; i++) { const s = this.spotAhead(1.5, 8, i > 3) || this.spotRound(2, 9); if (s) w.pat[this.patN++].set(s.x, s.z, 0.03, 0); } w.still(); w.obsT = 0; }
+    if (!(k > 0)) return this.reset(); if (this.active && !this.guest) return; const first = !this.guest, w = this.water; if (first) this.reset(); super.second(k); if (first) { this.blank(); this.state = 'guest'; w.film = true; this.nextT = 7; w.level = 0.006; for (let i = 0; i < NP; i++) { const s = this.spotAhead(1.5, 8, i > 3) || this.spotRound(2, 9); if (s) w.pat[this.patN++].set(s.x, s.z, 0.03, 0); } w.still(); w.obsT = 0; }
     this.level = 1; this.patR.fill(k > 0.65 ? 1.5 : 1.1); w.stage = 1; w.goal = DEEP[1]; w.rate = 0.0032; w.fullGoal = k > 0.65 ? 0.66 : 0.44; w.fullRate = 1 / 20;
   }
   visit(dt, t, G) {
@@ -338,8 +347,8 @@ export class Deep extends Fear {
     this.outT += dt; if (this.outT > 24 && this.mode === 'roam') { this.mode = 'leave'; this.T = 0; this.way = this.goalAt = null; } this.think(dt, t, G);
   }
   reset() {
-    const own = !this.guest; super.reset(); const w = this.water, G = this.G; this.letGo(); this.giveLamps(); if (G) { for (const k of ['breath', 'dread', 'shake', 'exposure']) if (this.touched) G.fx[k] = 0; for (const l of own ? ['deep_water', 'deep_below', 'o_fear'] : ['deep_water', 'deep_below']) G.audio.set(l, 0); this.murky(G, false); this.lampBack(); } this.touched = false; this.cam = null; this.lamp = false; this.mode = 'away'; this.body.on = false; this.body.show(false); this.body.arch = this.body.headRoll = this.body.roll = 0; this.body.ref.set(0, 1, 0);
-    w.level = w.goal = -0.02; w.full = w.fullGoal = w.lean = 0; w.leaning = 0; w.hush = false; w.pat.forEach(q => q.set(0, 0, 0, 0)); w.U.uShade.value = w.U.uGlow.value.w = w.U.uBul.value.w = 0; w.still(); w.fog.visible = false; w.murkM.uniforms.uThick.value = 1; for (const k of this.flot.kinds) k.m.visible = false; for (const d of this.drops.list) d.on = false; this.world.water = -1; this.blank();
+    const own = !this.guest, mine = own && (this.active || this.touched); super.reset(); const w = this.water, G = this.G; this.letGo(); this.giveLamps(); if (G) { for (const k of ['breath', 'dread', 'shake', 'exposure']) if (mine) G.fx[k] = 0; for (const l of mine ? ['deep_water', 'deep_below', 'o_fear'] : ['deep_water', 'deep_below']) G.audio.set(l, 0); this.murky(G, false); this.lampBack(); } this.touched = false; this.cam = null; this.lamp = false; this.mode = 'away'; this.body.on = false; this.body.show(false); this.body.arch = this.body.headRoll = this.body.roll = 0; this.body.ref.set(0, 1, 0);
+    w.level = w.goal = -0.02; w.full = w.fullGoal = w.lean = 0; w.leaning = 0; w.hush = w.film = false; w.pat.forEach(q => q.set(0, 0, 0, 0)); w.U.uShade.value = w.U.uGlow.value.w = w.U.uBul.value.w = 0; w.still(); w.fog.visible = false; w.murkM.uniforms.uThick.value = 1; w.murkM.uniforms.uMeet.value = 0; for (const k of this.flot.kinds) k.m.visible = false; for (const d of this.drops.list) d.on = false; this.world.water = -1; this.blank();
   }
 
   // ---------- lamps ----------
@@ -371,7 +380,9 @@ export class Deep extends Fear {
     const W = this.way; while (this.wi < W.length - 1 && Math.hypot(W[this.wi].x - h.x, W[this.wi].z - h.z) < 0.35) this.wi++; const q = W[Math.min(this.wi, W.length - 1)], last = this.wi >= W.length - 1, d = Math.hypot(q.x - h.x, q.z - h.z); if (last && d < 0.3) return true;
     const want = Math.atan2(q.x - h.x, q.z - h.z), da = wrap(want - b.yaw), tr = turn * (0.6 + b.speed); b.yaw += clamp(da, -tr * dt, tr * dt); const f = clamp(Math.cos(da) * 0.75 + 0.25, 0.08, 1); b.speed = damp(b.speed, v * f, 3, dt); this.move(Math.sin(b.yaw) * b.speed * dt, Math.cos(b.yaw) * b.speed * dt); return last && d < 0.45;
   }
-  move(dx, dz) { const h = this.body.head, q = { x: h.x, z: h.z }; Object.getPrototypeOf(this.world).move.call(this.world, q, dx, dz, 0.16, 0.5); this.body.go(q.x, q.z); }
+  move(dx, dz) { const h = this.body.head, q = { x: h.x, z: h.z }; Object.getPrototypeOf(this.world).move.call(this.world, q, dx, dz, 0.16, 0.5);
+    if (this.mode !== 'charge') { const p = this.P.pos, ex = q.x - p.x, ez = q.z - p.z, d = Math.hypot(ex, ez) || 0.01, R = 0.55; if (d < R) { const s = this.side * Math.hypot(dx, dz), c = { x: p.x + ex / d * R - ez / d * s, z: p.z + ez / d * R + ex / d * s }; Object.getPrototypeOf(this.world).move.call(this.world, q, clamp(c.x - q.x, -0.08, 0.08), clamp(c.z - q.z, -0.08, 0.08), 0.16, 0.5); } }      // round the legs, not through them
+    this.body.go(q.x, q.z); }
 
   // ---------- the hunt ----------
   // roam: it goes round at a distance, and every ripple adds to A. seek: it has felt something and comes to look at that place. feel: it is beside you, and waits. charge: it knows. pass: it went by.
@@ -382,7 +393,7 @@ export class Deep extends Fear {
       if (!this.goalAt || this.T > 7) { const r = lerp(8, 4.2, pr); this.goalAt = this.spotRound(r * 0.7, r * 1.25) || this.goalAt; this.T = 0; if (!this.goalAt) return; } const r = this.swimTo(this.goalAt.x, this.goalAt.z, 0.75 + 0.5 * pr, dt); if (r || r === null) this.goalAt = null;
       if ((this.idle = (this.idle ?? 15) - dt) < 0 && dist < 11 && !this.rise) { this.idle = lerp(27, 13, pr) * rnd(0.8, 1.2); this.A = 0.5; this.felt = { x: p.pos.x + rnd(-0.4, 0.4), z: p.pos.z + rnd(-0.4, 0.4), t }; }
       if (this.A > 0.45 && this.felt) { this.mode = 'turn'; this.T = 0; this.sound('deep_wake', { x: h.x, y: 0.2, z: h.z }, 1.1); this.lookAt = { ...this.felt }; }
-      if (this.level >= 3 && !this.breached && dist > 3.2 && dist < 9 && b.speed > 0.4 && this.seen(h.x, 0.5, h.z) > 0.25) { this.breached = true; this.rise = 0; this.sound('deep_breach', { x: h.x, y: 0.4, z: h.z }, 1.1); }
+      if (this.level >= 3 && !this.breached && dist > 2.8 && dist < 6.5 && b.speed > 0.4 && this.seen(h.x, 0.5, h.z) > 0.25) { this.breached = true; this.rise = 0; this.sound('deep_breach', { x: h.x, y: 0.4, z: h.z }, 1.1); }
     } else if (M === 'turn') {      // the wake stops, and turns
       const a = Math.atan2(this.felt.x - h.x, this.felt.z - h.z), da = wrap(a - b.yaw); b.speed = damp(b.speed, 0.28, 4, dt); b.yaw += clamp(da, -1.9 * dt, 1.9 * dt); this.move(Math.sin(b.yaw) * b.speed * dt, Math.cos(b.yaw) * b.speed * dt); depth = D.high; if (this.T > 1.25) { this.mode = 'seek'; this.T = 0; this.way = null; }
     } else if (M === 'seek') {
@@ -394,14 +405,15 @@ export class Deep extends Fear {
     } else if (M === 'charge') {
       if (this.T < this.wind) { b.speed = damp(b.speed, 0.15, 6, dt); b.yaw += clamp(wrap(Math.atan2(p.pos.x - h.x, p.pos.z - h.z) - b.yaw), -4 * dt, 4 * dt); this.move(Math.sin(b.yaw) * b.speed * dt, Math.cos(b.yaw) * b.speed * dt); depth = D.high; if (this.stir > 0.3) this.felt = { x: p.pos.x, z: p.pos.z, t }; }
       else { depth = D.high * 0.9; if (this.stir > 0.22) this.felt = { x: p.pos.x, z: p.pos.z, t }; const r = this.swimTo(this.felt.x, this.felt.z, 3.3 + 0.7 * pr, dt, 6);
-        if (dist < 0.75) { if (this.stirHigh > 0.16) { this.catch(); return; } this.shove(); } else if (r || r === null || this.T > 6) { this.A = 0; this.shove(dist < 1.6 ? 0.6 : 0); } }
+        if (dist < 0.75) { // Whoever hurries is taken. Whoever only went on creeping when it had turned to them gets a blow first; from the third stage on that is good for once: the first blow says what to do
+          if (this.stirHigh > (this.level >= 3 && this.blow ? 0.16 : 0.25)) { this.catch(); return; } if (this.stirHigh > 0.16) { this.blow = true; if (!this.guest && !this.told.still) { this.told.still = 1; this.G.ui.say('When it turns towards you, stand still.', 4); } } this.shove(); } else if (r || r === null || this.T > 6) { this.A = 0; this.shove(dist < 1.6 ? 0.6 : 0); } }
     } else if (M === 'pass') { const r = this.goalAt ? this.swimTo(this.goalAt.x, this.goalAt.z, this.T < 1.2 ? 1.9 : 1.1, dt, 3) : true; this.A = Math.min(this.A, 0.3); if (this.T > 9 - 4 * pr || r === true && this.T > 4 || r === null) { this.mode = 'roam'; this.goalAt = null; this.T = 0; } }
     else if (M === 'leave') { this.goalAt ||= this.spotRound(9, 16, true) || this.spotRound(5, 9); const r = this.goalAt ? this.swimTo(this.goalAt.x, this.goalAt.z, 1.5, dt, 3) : true; depth = D.low + 0.05 + this.T * 0.05; if (r || r === null || this.T > 9) { b.on = false; this.mode = 'away'; } }
     b.depth = damp(b.depth, depth, 2, dt);
-    if (this.rise !== undefined && this.rise !== null) { this.rise += dt; const k = this.rise / 4.2; b.arch = (D.low + 0.10) * Math.sin(Math.PI * clamp(k)) ** 0.8; b.archAt = lerp(0.8, 3.4, k); if (k >= 1) { this.rise = null; b.arch = 0; } }
-    this.fan = this.mode === 'feel' ? this.fan : 0; b.U.uFan.value = damp(b.U.uFan.value, this.fan && this.T > 0.7 ? 1 : 0, 1.6, dt); if (this.fan) b.depth = damp(b.depth, 0.1, 2, dt);
+    if (this.rise !== undefined && this.rise !== null) { this.rise += dt; const k = this.rise / 4.2; b.arch = (D.low + 0.27) * Math.sin(Math.PI * clamp(k)) ** 0.8; b.archAt = lerp(0.7, 3.0, k); if (k >= 1) { this.rise = null; b.arch = 0; } }
+    this.fan = this.mode === 'feel' ? this.fan : 0; b.U.uFan.value = damp(b.U.uFan.value, this.fan && this.T > 0.7 ? 1 : 0, 1.6, dt); if (this.fan) b.depth = damp(b.depth, 0.115, 2, dt);
   }
-  strike(close = false) { this.mode = 'charge'; this.T = 0; this.wind = close ? 0.55 : 0.75; this.way = null; this.felt = { x: this.P.pos.x, z: this.P.pos.z }; const h = this.body.head; this.sound('deep_wake', { x: h.x, y: 0.2, z: h.z }, 1.8, 1.25); this.say('o_sting_small', 0.7); }
+  strike(close = false) { this.mode = 'charge'; this.T = 0; this.wind = close ? 0.55 : 0.75; this.way = null; this.felt = { x: this.P.pos.x, z: this.P.pos.z }; const h = this.body.head; this.sound('deep_wake', { x: h.x, y: 0.2, z: h.z }, 1.8, 1.25); if (!this.guest) this.say('o_sting_small', 0.7); }
   // it went for you and found nothing that moved: a blow against the legs, and it is past
   shove(k = 1) { const p = this.P, c = this.G.settings.calm ? 0.4 : 1, h = this.body.head; if (k) { p.kick(0.03 * c * k, (Math.random() - 0.5) * 0.05 * c * k, 0.04 * c * k); this.sound('deep_splash', { x: h.x, y: 0.3, z: h.z }, 1.2 * k); this.drops.splash(h.x, h.z, k); this.water.ring(h.x, h.z, 0.3, -0.05 * k); } this.mode = 'pass'; this.T = 0; this.A = 0; this.stirHigh = 0; this.goalAt = this.spotRound(7, 11) || this.spotRound(3, 7); }
 
@@ -435,9 +447,9 @@ export class Deep extends Fear {
     if (this.tiltT < 0) { if (x > 28.6) { this.tiltT = 0; this.sound('deep_groan', { x: 38, y: 1, z: 16.1 }, 2); this.say('deep_groan', 0.9, 0.8); this.say('lift_groan', 0.6, 0.7); G.audio.hush(0.6, 0.1); p.kick(calm ? 0.01 : 0.04, 0, calm ? 0.01 : 0.05); } return; }
     this.tiltT += dt; const k = ss(0, 11, this.tiltT), goal = LEAN * k; w.leaning = (goal - w.lean) / Math.max(dt, 1e-3) * 12 + 0.12 * k; w.lean = goal; w.goal = lerp(0.05, 0.0, k); w.rate = 0.02; if (this.tiltT < 10.5) { G.fx.shake = calm ? 0 : 0.16 * Math.sin(Math.PI * this.tiltT / 10.5) ** 2; this.touched = true; if ((this.snd -= dt) < 0) { this.snd = 1.3; this.sound('deep_splash', { x: lerp(33, 38, Math.random()), y: 0.6, z: 16.1 }, 0.7, 0.8); w.ring(rnd(32, 37), 16 + rnd(-0.6, 0.6), 0.35, 0.03); } }
     // the lamps go under, one after another; the last one goes on burning down there
-    lamp.forEach((l, i) => { const s = w.at(l.x) - H; l.power = s > -0.1 ? (i === 4 ? lerp(0.13, 0.02, ss(36.5, 40, x)) : 0.12) : 1; l.flicker = s > -0.35 && s < 0.4 ? 0.7 : i === 4 ? 0.15 : 0; if (i < 4 && x > l.x - 1.6 && this.underT > 1 && l.goal) { l.goal = 0; this.sound('panel_die', { x: l.x, y: H, z: l.z }, 0.6); } }); const L = lamp[4], gl = L.k * clamp((w.at(L.x) - 1.5) / 1); w.U.uGlow.value.set(L.x, Math.min(H - 0.15, w.at(L.x) - 0.2), L.z, gl * lerp(1.6, 0.8, ss(36.5, 40, x))); if (this.under) w.murkM.uniforms.uThick.value = lerp(1.7, 2.3, ss(36, 39, x)); { const m = ss(0, 0.9, this.meet), e = p.eye; this.lampTake(lerp(L.x + 0.3, e.x + 0.22, m), lerp(H - 0.3, e.y + 0.5, m), lerp(L.z, 16.42, m), lerp(gl * lerp(2.4, 1.2, ss(36.5, 40, x)), 0.42, m), 0xa9cbb8, lerp(6, 2.2, m)); }      // when it has risen, what light there is falls on its face
+    lamp.forEach((l, i) => { const s = w.at(l.x) - H; l.power = s > -0.1 ? (i === 4 ? lerp(0.13, 0.02, ss(36.5, 40, x)) : 0.12) : 1; l.flicker = s > -0.35 && s < 0.4 ? 0.7 : i === 4 ? 0.15 : 0; if (i < 4 && x > l.x - 1.6 && this.underT > 1 && l.goal) { l.goal = 0; this.sound('panel_die', { x: l.x, y: H, z: l.z }, 0.6); } }); const L = lamp[4], gl = L.k * clamp((w.at(L.x) - 1.5) / 1); w.U.uGlow.value.set(L.x, Math.min(H - 0.15, w.at(L.x) - 0.2), L.z, gl * lerp(1.6, 0.8, ss(36.5, 40, x))); if (this.under) w.murkM.uniforms.uThick.value = lerp(1.7, 2.3, ss(36, 39, x)); w.murkM.uniforms.uMeet.value = ss(0.2, 1, this.meet); { const m = ss(0, 0.9, this.meet), e = p.eye; this.lampTake(lerp(L.x + 0.3, e.x + 0.4, m), lerp(H - 0.3, e.y + 0.26, m), lerp(L.z, 16.32, m), lerp(gl * lerp(2.4, 1.2, ss(36.5, 40, x)), 0.3, m), 0xa9cbb8, lerp(6, 1.05, m)); L.power *= 1 - 0.9 * m; w.U.uGlow.value.w *= 1 - 0.8 * m; p.torch.intensity *= 1 - 0.88 * m; }      // when it has risen, what light there is falls on its face, and the torch gives out
     // breath
-    if (this.under) { this.underT += dt; if (!p.breathHeld) { p.lung = Math.max(0, p.lung - dt * 0.36); if (!this.told.hold && this.underT > 0.4) { this.told.hold = 1; G.ui.say('Hold your breath: <kbd>Space</kbd>', 3); } if (Math.random() < dt * 3) this.bubble(p.eye); } else p.lung = Math.min(1, p.lung + dt * 0.032); if (p.lung <= 0.004) { this.drown += dt; if (this.drown > 1.1) { this.catch(); return; } } else this.drown = Math.max(0, this.drown - dt); }
+    if (this.under) { this.underT += dt; if (!p.breathHeld) { p.lung = Math.max(0, p.lung - dt * 0.28); if (!this.told.hold && this.underT > 0.4) { this.told.hold = 1; G.ui.say('Hold your breath: <kbd>Space</kbd>', 3); } if (Math.random() < dt * 3) this.bubble(p.eye); } else p.lung = Math.min(1, p.lung + dt * 0.05); if (p.lung <= 0.004) { this.drown += dt; if (this.drown > 1.1) { this.catch(); return; } } else this.drown = Math.max(0, this.drown - dt); }
     else { this.drown = 0; if (this.wasUnder) { this.say('gasp', 0.8); this.say('deep_splash', 0.5, 1.2); } }
     // Above the water nothing helps any more, neither slow nor still: every time it goes by it is nearer. It does not come where the floor is dry.
     if (this.under) { this.passT = Math.max(this.passT, 4.5); this.passes = Math.max(0, this.passes - dt * 0.2); this.beside(dt, t, G); if (p.breathHeld) this.faced = Math.min(this.meet > 0.98 ? 1 : 0.94, this.faced + dt * (p.moving > 0.1 || x > 40.1 ? 1 / 9 : 1 / 22)); if (this.faced >= 1) { this.freed = 0.001; this.say('o_gone', 0.8); } }
@@ -466,7 +478,7 @@ export class Deep extends Fear {
   }
   // It lets go. The water leaves by the door.
   release(dt, t, G) {
-    const w = this.water, b = this.body, h = b.head, f = (this.freed += dt); if (f < 1.6) { this.beside(dt, t, G); this.P.lung = Math.max(this.P.lung, 0.12); return; } if (!this.told.out) { this.told.out = 1; this.sound('deep_groan', { x: 41.5, y: 1, z: 16.1 }, 1.6, 1.2); this.sound('deep_splash', { x: 41.5, y: 0.6, z: 16.1 }, 1.6, 0.7); w.goal = 0.03; w.rate = 0.4; for (const l of this.world.lamps) if (l.zone === 'exit') { l.goal = 0.9; l.power = 1; l.flicker = 0; l.rate = 1.2; } }
+    const w = this.water, b = this.body, h = b.head, f = (this.freed += dt); w.murkM.uniforms.uMeet.value = ss(0.2, 1, this.meet); if (f < 1.6) { this.beside(dt, t, G); this.P.lung = Math.max(this.P.lung, 0.12); return; } if (!this.told.out) { this.told.out = 1; this.sound('deep_groan', { x: 41.5, y: 1, z: 16.1 }, 1.6, 1.2); this.sound('deep_splash', { x: 41.5, y: 0.6, z: 16.1 }, 1.6, 0.7); w.goal = 0.03; w.rate = 0.4; for (const l of this.world.lamps) if (l.zone === 'exit') { l.goal = 0.9; l.power = 1; l.flicker = 0; l.rate = 1.2; } }
     const k = ss(1.6, 5.2, f); w.lean = LEAN * (1 - k); w.leaning = 0.4 * (1 - k); w.goal = 0.03 * (1 - ss(6, 14, f)) + 0.004; b.speed = damp(b.speed, 2.4, 1.5, dt); b.headRoll = damp(b.headRoll, 0, 2, dt); b.yaw += clamp(wrap(-Math.PI / 2 - b.yaw), -2.4 * dt, 2.4 * dt); if (h.x > 26.5) b.go(h.x + Math.sin(b.yaw) * b.speed * dt, clamp(h.z + Math.cos(b.yaw) * b.speed * dt, 15.4, 16.8)); else { b.on = false; } this.by = Math.max(0.04, Math.min(this.by - dt * 0.25, w.at(h.x) - 0.1)); if (w.at(this.P.pos.x) < 0.35) { b.on = b.on && h.x < 38 && w.at(h.x) > 0.12; } this.P.lung = Math.min(1, this.P.lung + dt * 0.2); w.U.uGlow.value.w *= 1 - Math.min(1, dt * 2); if (this.lampWas) { this.world.lampLight.intensity *= 1 - Math.min(1, dt * 2); if (f > 4) this.lampBack(); } if (this.under === false && !this.told.air) { this.told.air = 1; this.say('gasp', 1); }
   }
   bubble(e) { for (let i = 0; i < 3; i++) this.water.ring(e.x + rnd(-0.1, 0.1), e.z + rnd(-0.1, 0.1), 0.08, -0.004); this.say('deep_gulp', 0.35, 1.3 + Math.random() * 0.4); }
@@ -476,12 +488,12 @@ export class Deep extends Fear {
 
   // ---------- every frame ----------
   update(dt, t, G) {
-    super.update(dt, t, G); if (this.cam) { if (this.camLast !== t) { this.camLast = t; this.camStep(dt, t, G); } return; } const w = this.water, b = this.body, p = G.player, lv = w.full > 0.5 ? Math.max(0, w.at(p.pos.x)) : 0;
+    super.update(dt, t, G); if (this.cam) { if (this.camLast !== t) { this.camLast = t; this.camStep(dt, t, G); } return; } const w = this.water, b = this.body, p = G.player, lv = this.guest ? (w.wet(p.pos.x, p.pos.z) > 0.6 ? w.level : 0) : w.full > 0.5 ? Math.max(0, w.at(p.pos.x)) : 0;
     // how much of a wave you make: crouched, or with a light push of the stick, next to nothing
-    const v = Math.hypot(p.vel.x, p.vel.z) * (p.moving > 0.05 ? 1 : 0), s = lv < 0.012 && w.full < 0.6 ? 0 : v < 0.12 ? 0 : v < 1.18 ? 0.06 + 0.13 * v / 1.18 : lerp(0.2, 1, clamp((v - 1.18) / 1.9)); this.stir = damp(this.stir, s, s > this.stir ? 7 : 5, dt); this.stirHigh = Math.max(this.stir, this.stirHigh - dt * 0.9);
+    const v = Math.hypot(p.vel.x, p.vel.z) * (p.moving > 0.05 ? 1 : 0), s = lv < 0.012 && (this.guest || w.full < 0.6) ? 0 : v < 0.12 ? 0 : v < 1.18 ? 0.06 + 0.13 * v / 1.18 : lerp(0.2, 1, clamp((v - 1.18) / 1.9)); this.stir = damp(this.stir, s, s > this.stir ? 7 : 5, dt); this.stirHigh = Math.max(this.stir, this.stirHigh - dt * 0.9);
     if (lv > 0.3 && p.stance === 'prone') p.stance = 'crouch';
     // your legs in it
-    if (lv > 0.01 && !this.under && v > 0.1) { const rx = Math.cos(p.look.yaw), rz = -Math.sin(p.look.yaw), sd = Math.sin(p.phase) > 0 ? 1 : -1, wk = this.world, vx = p.vel.x * 0.7, vz = p.vel.z * 0.7; w.push(p.pos.x, p.pos.z, 0.17, vx, vz, lv < 0.1 ? 0.07 : 0.3); if (sd !== this.leg) { this.leg = sd; const x = p.pos.x + rx * sd * 0.12 + p.vel.x * 0.12, z = p.pos.z + rz * sd * 0.12 + p.vel.z * 0.12; w.ring(x, z, 0.11, (lv < 0.1 ? 0.012 : 0.042) * (0.4 + this.stir * 1.6)); if (p.running && lv > 0.08) { this.drops.splash(x, z, 0.5); this.sound('deep_splash', { x, y: lv, z }, 0.35, 1.2); } } }
+    if (lv > 0.01 && !this.under && v > 0.1) { const rx = Math.cos(p.look.yaw), rz = -Math.sin(p.look.yaw), sd = Math.sin(p.phase) > 0 ? 1 : -1, wk = this.world, vx = p.vel.x * 0.7, vz = p.vel.z * 0.7; w.push(p.pos.x, p.pos.z, 0.17, vx, vz, lv < 0.1 ? 0.07 : 0.3); if (sd !== this.leg) { this.leg = sd; const x = p.pos.x + rx * sd * 0.12 + p.vel.x * 0.12, z = p.pos.z + rz * sd * 0.12 + p.vel.z * 0.12; w.ring(x, z, 0.11, (lv < 0.1 ? 0.012 : 0.042) * (0.4 + this.stir * 1.6)); if (this.guest) this.sound('step_water', { x, y: 0, z }, 0.25 + 0.5 * this.stir); if (p.running && lv > 0.08) { this.drops.splash(x, z, 0.5); this.sound('deep_splash', { x, y: lv, z }, 0.35, 1.2); } } }
     for (let i = 0; i < this.patN; i++) { const q = w.pat[i]; q.z = to(q.z, this.patR[i], dt * (this.level ? 0.35 : 0.06)); } w.mesh.visible = w.level > 0 || w.lean > 0; w.wall.visible = w.full > 0.02;
     this.dripping(dt, t, G);
     // the thing
