@@ -16,7 +16,9 @@ import { Doctor } from './fears/doctor.js';
 import { Fake } from './fears/fake.js';
 import { Call } from './fears/call.js';
 import { Fall } from './fears/fall.js';
-const FEARS = [Dark, Eyes, Small, Deep, Tight, Hound, Party, Doctor, Fake, Call, Fall];
+import { Double } from './fears/double.js';
+import { Hush } from './fears/hush.js';
+const FEARS = [Dark, Eyes, Small, Deep, Tight, Hound, Party, Doctor, Fake, Call, Fall, Double, Hush];
 export const hunters = (scene, assets, world) => FEARS.map(F => new F(scene, assets, world));
 // files only this game needs, kept in assets.office once loaded. A job is a function that returns a promise
 export async function load(assets, audio, onProgress = () => {}) {
