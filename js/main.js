@@ -70,7 +70,7 @@ async function grab() {
 }
 function release() { playing = false; G.pad?.let(); locked = false; clearKeys(); document.exitPointerLock?.(); }
 function pause() {
-  release(); $('menu').hidden = false; $('hud').hidden = true; $('play').textContent = 'Continue'; $('restart').hidden = false; $('other').hidden = false; $('how').open = true; G.audio.suspend();
+  release(); $('menu').hidden = false; $('hud').hidden = true; $('play').textContent = 'Continue'; $('restart').hidden = false; $('how').open = true; G.audio.suspend();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
 
@@ -79,14 +79,17 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false;
 G.renderer = renderer;
 let assets;
-// Two games on one engine. The second one's code and files are fetched only when somebody chooses it.
+// Three games on one engine. The code and files of the second and third are fetched only when somebody chooses them.
 const MODES = {
   house: { World, Beams, Director, hunters: scene => [new Alien(scene, assets, 0), new Alien(scene, assets, 1)], title: 'Visiting Hours', go: 'Wake up', air: 0.00001, start: 'start',
     text: "It's ten past three in the morning, in an old log house deep in the Finnish forest. The power is out, and something bright is moving between the trees. The police told you to keep the camera running. Last until dawn." },
   woods: { title: 'The Way Home', go: 'Start walking', air: 0.0003, start: 'start',
     text: 'The night before. Your car has died on a forest road, and home is half an hour away on foot. There is one path. You have walked it since you were a child, and tonight it is longer than it should be.' },
+  office: { title: 'Exit Interview', go: 'Sit down', air: 0.00004, start: 'start',
+    text: 'Your last day at work. The seventh floor is empty, and there is a form on your screen: a few questions before you go. They want to know what you are afraid of. Answer honestly. The building is listening.' },
 };
-G.mode = new URLSearchParams(location.search).get('mode') === 'woods' ? 'woods' : 'house';
+const LOADERS = { woods: () => import('./woods/index.js'), office: () => import('./office/index.js') };
+G.mode = new URLSearchParams(location.search).get('mode'); if (!(G.mode in MODES)) G.mode = 'house';
 function build(checkpoint) { for (const _ of make(checkpoint)); }
 // The same, step by step: each yield is [how much of the building is done, something to wait for].
 function* make(checkpoint, first = false) {
@@ -99,7 +102,7 @@ function* make(checkpoint, first = false) {
   G.beams = new mode.Beams(scene);
   G.aliens = mode.hunters(scene, assets, G.world); yield [0.29];
   G.pipe = new Pipeline(renderer, scene, camera); G.fx = G.pipe.fx;
-  G.pipe.gi = new GI(renderer, G.world, G.beams, G.player, scene); G.pipe.quality(G.settings.quality); G.pipe.mats.shaft.uniforms.uOpen.value = (G.pipe.wild = !!G.world.wild) ? 1 : 0;
+  G.pipe.gi = new GI(renderer, G.world, G.beams, G.player, scene); G.pipe.quality(G.settings.quality); G.pipe.mats.shaft.uniforms.uOpen.value = (G.pipe.wild = !!G.world.wild && !G.world.office) ? 1 : 0;
   G.pipe.volumes = [...G.beams.list.map(b => ({ light: b.light, density: 0.0016, on: true, beam: b })), { light: G.player.torch, density: mode.air, on: false, torch: true }];
   resize(); yield [0.36];
   G.director = new mode.Director(G, checkpoint);
@@ -141,8 +144,8 @@ function step(dt) {
   G.player.update(dt, G.t, G); G.beams.update(dt, G.t, G); G.world.update(dt, G.t, G);
   for (const a of G.aliens) if (a.active || a.lamp) a.update(dt, G.t, G);
   G.director.update(dt, G.t);
-  G.pipe.night = !!G.world.wild && !G.player.torchOn && G.player.pos.level === 0 && !G.world.below?.inside;
-  for (const v of G.pipe.volumes) { v.on = v.torch ? G.player.torchOn : v.beam.on; if (v.torch && G.world.landscape) v.density = MODES[G.mode].air * (0.55 + 1.2 * G.world.landscape.mist); else if (v.beam === G.beams.other) v.density = MODES.woods.air * (0.7 + 1.3 * (G.world.landscape?.mist || 0)); }
+  G.pipe.night = !!G.world.wild && !G.player.torchOn && G.player.pos.level === 0 && !G.world.below?.inside && !(G.world.office && G.world.lightAt(G.player.eye.x, G.player.eye.y, G.player.eye.z) > 0.12);
+  for (const v of G.pipe.volumes) { v.on = v.torch ? G.player.torchOn : v.beam.on; if (v.torch && G.world.landscape) v.density = MODES[G.mode].air * (0.55 + 1.2 * G.world.landscape.mist); else if (v.beam === G.beams.other && !G.world.office) v.density = MODES.woods.air * (0.7 + 1.3 * (G.world.landscape?.mist || 0)); }
   input.dx = input.dy = 0; input.pressed.clear();
 }
 G.step = step;
@@ -190,18 +193,18 @@ const progress = k => { const n = Math.min(99, Math.floor(k * 100)); $('bar').fi
 const painted = () => document.hidden ? null : new Promise(r => { const t = setTimeout(r, 100); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); r(); }, 0)); });
 // Build the chosen game step by step behind the menu. from: how much of the bar is already used.
 async function open(from) {
-  const m = MODES[G.mode]; dress(); if (!m.World) { const w = await import('./woods/index.js'); Object.assign(m, { World: w.World, Beams: w.Beams, Director: w.Director, hunters: w.hunters }); await w.load(assets, G.audio, k => progress(from + k * 0.2)); from += 0.2; }
+  const m = MODES[G.mode]; dress(); if (!m.World) { const w = await LOADERS[G.mode](); Object.assign(m, { World: w.World, Beams: w.Beams, Director: w.Director, hunters: w.hunters, use: w.use }); await w.load(assets, G.audio, k => progress(from + k * 0.2)); from += 0.2; } m.use?.(G.audio);
   for (const [k, wait] of make(undefined, true)) { progress(from + k * (1 - from)); await wait; await painted(); }
-  progress(0.99); await painted(); running = true; busy = false; $('bar').hidden = true; $('play').disabled = $('other').disabled = false; $('play').textContent = m.go; G.ready = true; if (G.pad.active && !document.querySelector('details[open]')) $('play').focus();
+  progress(0.99); await painted(); running = true; busy = false; $('bar').hidden = true; $('play').disabled = false; for (const b of OTHERS) b.disabled = false; $('play').textContent = m.go; G.ready = true; if (G.pad.active && !document.querySelector('details[open]')) $('play').focus();
 }
 let busy = true;
-function dress() { const m = MODES[G.mode], o = MODES[G.mode === 'house' ? 'woods' : 'house']; $('title').textContent = document.title = m.title; $('lead').textContent = m.text; $('other').textContent = o.title; document.body.dataset.mode = G.mode; }
-// Change to the other game. Its sound and picture start from nothing.
+const OTHERS = [$('other'), $('other2')];
+function dress() { const m = MODES[G.mode]; $('title').textContent = document.title = m.title; $('lead').textContent = m.text; Object.keys(MODES).filter(k => k !== G.mode).forEach((k, i) => { OTHERS[i].textContent = MODES[k].title; OTHERS[i].onclick = () => pick(k); }); document.body.dataset.mode = G.mode; }
+// Change to another game. Its sound and picture start from nothing.
 async function pick(mode) {
-  if (busy) return; busy = true; skip?.(false); G.mode = mode; G.ready = false; running = false; G.next = null; release(); G.audio.suspend(); G.audio.quiet?.(); $('end').hidden = $('hud').hidden = $('restart').hidden = true; $('menu').hidden = $('bar').hidden = false; $('play').disabled = $('other').disabled = true; $('how').open = false; progress(0); await painted();
+  if (busy) return; busy = true; skip?.(false); G.mode = mode; G.ready = false; running = false; G.next = null; release(); G.audio.suspend(); G.audio.quiet?.(); $('end').hidden = $('hud').hidden = $('restart').hidden = true; $('menu').hidden = $('bar').hidden = false; $('play').disabled = true; for (const b of OTHERS) b.disabled = true; $('how').open = false; progress(0); await painted();
   try { await open(0); $('play').focus(); } catch (e) { console.error(e); $('play').textContent = 'Could not start'; }
 }
-$('other').onclick = () => pick(G.mode === 'house' ? 'woods' : 'house');
 (async () => {
   try {
     assets = await loadAssets(k => progress(k * 0.5)); await painted();

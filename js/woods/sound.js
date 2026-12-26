@@ -451,9 +451,10 @@ export const AIR = {
 
 // ---------------------------------------------------------------- working one out (Worker, page or node)
 // loudness by the same measure as the house: the loudest 50 ms, and never a peak over 0.97
-function level(a, L) { const w = Math.round(SR * 0.05), n = a.length; let acc = 0, best = 0, top = 0; for (let i = 0; i < n; i++) { const v = a[i]; acc += v * v; if (i >= w) acc -= a[i - w] * a[i - w]; if (acc > best) best = acc; const q = v < 0 ? -v : v; if (q > top) top = q; } const r = Math.sqrt(best / Math.min(w, n)); return r > 0 ? Math.min(db(L) / r, 0.97 / top) : 0; }
-export function render(kind, name, i = 0, sr = SR) {
-  if (kind === 'air') { const S = AIR[name], out = [0, 1].map(ch => { const a = new Float32Array(Math.ceil(S.secs * sr)), r = rngFrom(name + ch); S.f(r, sr, a, ch); let s = 0; for (const v of a) s += v * v; s = 1 / Math.sqrt(s); const e = Math.floor(sr * 0.05); for (let j = 0; j < a.length; j++) a[j] *= s * Math.min(1, (a.length - j) / e); return a; }); return out; }
+export function level(a, L) { const w = Math.round(SR * 0.05), n = a.length; let acc = 0, best = 0, top = 0; for (let i = 0; i < n; i++) { const v = a[i]; acc += v * v; if (i >= w) acc -= a[i - w] * a[i - w]; if (acc > best) best = acc; const q = v < 0 ? -v : v; if (q > top) top = q; } const r = Math.sqrt(best / Math.min(w, n)); return r > 0 ? Math.min(db(L) / r, 0.97 / top) : 0; }
+export const BOOK = { SHOTS, LOOPS, AIR };                                  // another game has a book of its own and the same workshop
+export function render(kind, name, i = 0, sr = SR, book = BOOK) {
+  const { SHOTS, LOOPS, AIR } = book; if (kind === 'air') { const S = AIR[name], out = [0, 1].map(ch => { const a = new Float32Array(Math.ceil(S.secs * sr)), r = rngFrom(name + ch); S.f(r, sr, a, ch); let s = 0; for (const v of a) s += v * v; s = 1 / Math.sqrt(s); const e = Math.floor(sr * 0.05); for (let j = 0; j < a.length; j++) a[j] *= s * Math.min(1, (a.length - j) / e); return a; }); return out; }
   if (kind === 'loop') {
     const S = LOOPS[name], n = Math.round(S.d * SR), x = Math.round(S.x * SR), k = new Tape(name, S.d + S.x); S.f(k, S.d); const o = k.o, a = o.slice(0, n); for (let j = 0; j < x; j++) { const u = j / x; a[j] = S.add ? o[j] + o[n + j] : o[j] * Math.sqrt(u) + o[n + j] * Math.sqrt(1 - u); }
     if (k.p) for (let j = 0; j < n; j++) a[j] += j < x ? k.p[j] * j / x + k.p[n + j] * (1 - j / x) : k.p[j]; const g = level(a, S.L); for (let j = 0; j < n; j++) a[j] *= g; return [a];
@@ -472,44 +473,48 @@ const FIRST = ['step_gravel', 'step_path', 'step_forest', 'engine_die', 'hazard_
 const jobs = () => { const A = [['air', 'forest', 0], ['loop', 'night', 0], ['loop', 'tops', 0]], B = [], C = [], D = [], L = Object.keys(LOOPS); for (const n in SHOTS) for (let i = 0; i < SHOTS[n].n; i++) (FIRST.includes(n) ? (i ? B : A) : i ? D : C).push(['shot', n, i]);
   A.sort((a, b) => FIRST.indexOf(a[1]) - FIRST.indexOf(b[1])); for (const n of L) if (n.startsWith('bush')) A.push(['loop', n, 0]); else if (n !== 'night' && n !== 'tops') C.push(['loop', n, 0]); C.push(['air', 'bunker', 0], ['air', 'booth', 0]); return [...A, ...B, ...C, ...D]; };
 // Two Workers, so that not a frame waits. Where a Worker is not allowed: the same here, one sound at a time between frames.
-function workshop(list, sr, done, end) {
+function workshop(list, sr, done, end, url = import.meta.url, make = render) {
   let left = list.length, slow = false; const got = (j, a) => { try { done(j, a); } catch (e) { console.error('sound', j, e); } if (!--left) end(); };
-  const here = async () => { if (slow) return; slow = true; while (list.length) { const j = list.shift(); await new Promise(r => setTimeout(r, 30)); try { got(j, render(...j, j[0] === 'air' ? sr : SR)); } catch (e) { console.error('sound', j, e); if (!--left) end(); } } };
+  const here = async () => { if (slow) return; slow = true; while (list.length) { const j = list.shift(); await new Promise(r => setTimeout(r, 30)); try { got(j, make(...j, j[0] === 'air' ? sr : SR)); } catch (e) { console.error('sound', j, e); if (!--left) end(); } } };
   for (let i = 0; i < 2; i++) { let w, j; const next = () => { j = list.shift(); if (j) w.postMessage([...j, j[0] === 'air' ? sr : SR]); else w.terminate(); };
-    try { w = new Worker(new URL(import.meta.url), { type: 'module' }); w.onmessage = e => { const k = j; next(); if (e.data) got(k, e.data); else if (!--left) end(); }; w.onerror = e => { e.preventDefault?.(); w.terminate(); if (j) list.unshift(j); j = null; here(); }; next(); } catch { if (j) list.unshift(j); here(); } }
+    try { w = new Worker(new URL(url), { type: 'module' }); w.onmessage = e => { const k = j; next(); if (e.data) got(k, e.data); else if (!--left) end(); }; w.onerror = e => { e.preventDefault?.(); w.terminate(); if (j) list.unshift(j); j = null; here(); }; next(); } catch { if (j) list.unshift(j); here(); } }
 }
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) self.onmessage = e => { let a = null; try { a = render(...e.data); } catch (x) { console.error('sound', e.data, x); } self.postMessage(a, a ? a.map(x => x.buffer) : []); };
 
+export { Tape, curve, shape, mul, sum, drive, filt, lp, hp, bp, peak, tread, water, babble, gulp, struck, overload, tunnel };
 const flat = p => { const l = Math.hypot(p.x, p.z) || 1; return [p.x / l, p.z / l]; };
-const OWN = {                                                               // these become part of G.audio, so `this` is the Audio3 of ../audio.js
-  alias: { branch: 'w_branch', cone_drop: 'w_cone', breath_near: 'w_breath', stinger_small: 'w_sting_small', stinger_big: 'w_sting_big' }, rooms: { hall: 'bunker', tile: 'booth' }, carry: { torch_click: 0.5 }, twin: { gain: 0.38, dull: 0.15 }, gust: 0, life: 1, wildReady: false,
+const TABLES = { spread: SPREAD, gain: GAIN, placed: PLACED, most: 12 };
+// Makes a game's sounds, once, as soon as there is a context to make them in. at(kind, name): the sample rate a sound was made at
+export function raise(A, id, list, { air = AIR, at = () => SR, url, make } = {}) {
+  if (A.grown?.[id] || !A.ctx) return; (A.grown ||= {})[id] = 1; const c = A.ctx, t0 = performance.now(); A.bufs ||= {}; A.flats ||= {};
+  const buf = (a, sr) => { const b = c.createBuffer(a.length, a[0].length, sr); a.forEach((x, i) => b.copyToChannel(x, i)); return b; };
+  workshop(list, c.sampleRate, ([kind, n, i], a) => {
+    if (kind === 'loop') A.bufs[n] = buf(a, at(kind, n)); else if (kind === 'shot') { const b = buf(a, at(kind, n)); b.no = i; (A.bank[n] ||= []).push(b); }
+    else { const inp = c.createGain(), cv = c.createConvolver(); inp.gain.value = 0; cv.normalize = false; cv.buffer = buf(a, c.sampleRate); A.wet.connect(inp); inp.connect(cv); cv.connect(A.house); A.spaces[n] = { inp, send: air[n].send }; }
+  }, () => { A.grown[id] = 2; if (A.game === id) A.wildReady = true; A.madeIn = performance.now() - t0; }, url, make);
+}
+export const OWN = {                                                        // these become part of G.audio, so `this` is the Audio3 of ../audio.js
+  alias: { branch: 'w_branch', cone_drop: 'w_cone', breath_near: 'w_breath', stinger_small: 'w_sting_small', stinger_big: 'w_sting_big' }, rooms: { hall: 'bunker', tile: 'booth' }, carry: { torch_click: 0.5 }, twin: { gain: 0.38, dull: 0.15 }, tables: TABLES, gust: 0, life: 1,
   // ---------- making them
-  grow() {
-    if (this.grown || !this.ctx) return; this.grown = true; const c = this.ctx, t0 = performance.now(); this.bufs = {}; this.flats = {};
-    const buf = (a, sr) => { const b = c.createBuffer(a.length, a[0].length, sr); a.forEach((x, i) => b.copyToChannel(x, i)); return b; };
-    workshop(jobs(), c.sampleRate, ([kind, n, i], a) => {
-      if (kind === 'loop') this.bufs[n] = buf(a, SR); else if (kind === 'shot') { const b = buf(a, SR); b.no = i; (this.bank[n] ||= []).push(b); }
-      else { const inp = c.createGain(), cv = c.createConvolver(); inp.gain.value = 0; cv.normalize = false; cv.buffer = buf(a, c.sampleRate); this.wet.connect(inp); inp.connect(cv); cv.connect(this.house); this.spaces[n] = { inp, send: AIR[n].send }; }
-    }, () => { this.wildReady = true; this.madeIn = performance.now() - t0; });
-  },
+  grow() { raise(this, 'woods', jobs()); },
   // ---------- loops from no direction
   _level(n, x, tau = 0.3, cut = 9000, bal = 0) {
     const c = this.ctx, t = c.currentTime, b = this.bufs?.[n]; let F = this.flats?.[n]; if (!b) return;
     if (!F) { F = this.flats[n] = { out: c.createGain(), lp: c.createBiquadFilter(), src: null, idle: 0 }; F.out.gain.value = 0; F.lp.type = 'lowpass'; F.lp.Q.value = 0.4; F.lp.frequency.value = cut; F.lp.connect(F.out); F.out.connect(this.house); }
-    if (x > 0.0008 && !F.src) { const w = SPREAD[n], at = Math.random() * b.duration; F.side = []; F.src = (w ? [-w, w] : [0]).map((p, i) => { const s = c.createBufferSource(), g = c.createGain(), q = c.createStereoPanner(); s.buffer = b; s.loop = true; g.gain.value = w ? 0.72 : 1; q.pan.value = p; s.connect(g); g.connect(q); q.connect(F.lp); s.start(0, (at + i * b.duration * 0.47) % b.duration); F.side.push(g); return s; }); }
-    if (!F.src) return; F.out.gain.setTargetAtTime(x * GAIN[n], t, tau); F.lp.frequency.setTargetAtTime(cut, t, 0.4); if (F.side.length > 1) F.side.forEach((g, i) => g.gain.setTargetAtTime(0.72 * (1 + (i ? 1 : -1) * bal), t, 0.4));
+    if (x > 0.0008 && !F.src) { const w = this.tables.spread[n], at = Math.random() * b.duration; F.side = []; F.src = (w ? [-w, w] : [0]).map((p, i) => { const s = c.createBufferSource(), g = c.createGain(), q = c.createStereoPanner(); s.buffer = b; s.loop = true; g.gain.value = w ? 0.72 : 1; q.pan.value = p; s.connect(g); g.connect(q); q.connect(F.lp); s.start(0, (at + i * b.duration * 0.47) % b.duration); F.side.push(g); return s; }); }
+    if (!F.src) return; F.out.gain.setTargetAtTime(x * this.tables.gain[n], t, tau); F.lp.frequency.setTargetAtTime(cut, t, 0.4); if (F.side.length > 1) F.side.forEach((g, i) => g.gain.setTargetAtTime(0.72 * (1 + (i ? 1 : -1) * bal), t, 0.4));
     if (x > 0.0008) F.idle = t; else if (t - F.idle > 1 + tau * 9) this._cut(F);
   },
   _cut(F) { for (const s of F.src || []) { try { s.stop(this.ctx.currentTime + 0.12); } catch { /* not started */ } const g = F.side.shift(); s.onended = () => { s.disconnect(); g.disconnect(); }; } F.src = null; },
   // ---------- loops with a place
   voice(name, pos = null, { gain = 1, rate = 1 } = {}) {
-    if (name && typeof name === 'object') [name, pos] = [typeof pos === 'string' ? pos : 'weep', name]; const n = PLACED[name] || name, P = this.placed;
-    const v = { name: n, g: gain * (pos ? 2.1 : 1), pos: pos && { x: pos.x, y: pos.y, z: pos.z }, rate, born: performance.now(), touch: performance.now(), brief: n === 'weep' || n === 'bell_walk', s: null, ended: false }; const same = P.filter(x => x.name === n); if (same.length > 2) this._end(same[0]); if (P.length > 11) this._end(P[0]); P.push(v); this._wake(v);
+    if (name && typeof name === 'object') [name, pos] = [typeof pos === 'string' ? pos : 'weep', name]; const n = this.tables.placed[name] || name, P = this.placed;
+    const v = { name: n, g: gain * (pos ? 2.1 : 1), pos: pos && { x: pos.x, y: pos.y, z: pos.z }, rate, born: performance.now(), touch: performance.now(), brief: n === 'weep' || n === 'bell_walk', s: null, ended: false }; const same = P.filter(x => x.name === n); if (same.length > 2) this._end(same[0]); if (P.length >= this.tables.most) this._end(P[0]); P.push(v); this._wake(v);
     return { move: p => { v.touch = performance.now(); if (v.lapsed) { v.lapsed = v.ended = v.dead = false; v.s = null; this.placed.push(v); this._wake(v); } if (v.pos) { v.pos.x = p.x; v.pos.y = p.y; v.pos.z = p.z; if (v.pan) this._place(v); } }, gain: x => { v.touch = performance.now(); v.g = x * (v.pos ? 2.1 : 1); if (v.s && !v.pos) v.a.gain.setTargetAtTime(v.g, this.ctx.currentTime, 0.1); }, stop: (secs = 0.15) => this._end(v, secs), get playing() { return !!v.s && !v.ended; }, v };
   },
   _wake(v) {
     const c = this.ctx, b = this.bufs?.[v.name]; if (v.s || v.ended || !c || !b || c.state !== 'running') return; const s = v.s = c.createBufferSource(); s.buffer = b; s.loop = true; s.playbackRate.value = v.rate; const a = v.a = c.createGain(), lp = v.lp = c.createBiquadFilter(), send = v.send = c.createGain(); lp.type = 'lowpass'; lp.Q.value = 0.5; lp.frequency.value = 18000; a.gain.value = v.g; send.gain.value = 0.6; s.connect(a); a.connect(lp);
-    if (v.pos) { const p = v.pan = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1.6; p.rolloffFactor = v.name.startsWith('bush') ? 0.35 : v.name === 'neon' || v.name === 'vent' ? 0.9 : 0.55; this._place(v); lp.connect(p); p.connect(this.dry); this._occlude(v, true); } else lp.connect(this.dry);
+    if (v.pos) { const p = v.pan = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1.6; p.rolloffFactor = this.tables.roll?.[v.name] ?? (v.name.startsWith('bush') ? 0.35 : v.name === 'neon' || v.name === 'vent' ? 0.9 : 0.55); this._place(v); lp.connect(p); p.connect(this.dry); this._occlude(v, true); } else lp.connect(this.dry);
     lp.connect(send); send.connect(this.wet); s.start(0, Math.random() * b.duration);
   },
   _end(v, secs = 0.15) { if (v.ended) return; v.ended = v.dead = true; this.placed = this.placed.filter(x => x !== v); if (!v.s) return; const t = this.ctx.currentTime; v.a.gain.cancelScheduledValues(t); v.a.gain.setTargetAtTime(0, t, Math.max(0.006, secs / 4)); v.s.stop(t + Math.max(0.05, secs * 1.3)); v.s.onended = () => { for (const n of [v.s, v.a, v.lp, v.send, v.pan]) n?.disconnect(); }; },
@@ -581,8 +586,19 @@ const OWN = {                                                               // t
     if (q < 0.34) say('tree_creak', 9 + Math.random() * 12, 5, 1.2); else if (q < 0.56) say('cone_drop', 6 + Math.random() * 9, 0.2, 1.3); else if (q < 0.7) say('owl', 26 + Math.random() * 14, 9, 2.1); else if (q < 0.82) say('trunk_knock', 32 + Math.random() * 16, 3, 1.7); else if (q < 0.93) say('twig', 13 + Math.random() * 9, 0.2, 1); else say('brush', 14 + Math.random() * 8, 0.3, 0.8);
   },
 };
-export function loadSounds(audio) {
-  if (audio.asked) return; audio.asked = new Set(); const set = audio.set; audio.set = function (n, v) { this.asked.add(n); set.call(this, n, v); };          // what nobody has asked for keeps a level of its own (night, wind, insects; neon and vent below)
-  const shots = {}; for (const n in SHOTS) { const { d, n: k, L, wet, carry, worn } = SHOTS[n]; shots[n] = { d, n: k, L, wet, carry, worn }; } for (const n in LOOPS) shots[n] = { d: LOOPS[n].d, wet: n.startsWith('bush') ? 0.8 : 1.2, loop: true }; for (const n in PLACED) shots[n] ??= { wet: 1.2, loop: true };
-  audio.extend(shots, PLAIN, OWN);
+// The same Audio3 serves every game, and each of the wild ones hangs habits of its own on it. enter() adds a game's sounds, once; take() is called every time a game is
+// opened: the habits of the last one are taken down and these put up. What has been made stays, under its own names. The house needs neither: it never asks for them.
+export function enter(audio, id, shots, loops, own) {
+  if ((audio.games ||= {})[id]) return; audio.games[id] = own;
+  if (!audio.asked) { audio.asked = new Set(); const set = audio.set; audio.set = function (n, v) { this.asked.add(n); set.call(this, n, v); }; }          // what nobody has asked for keeps a level of its own (night, wind, insects; neon and vent below)
+  take(audio, id, own); audio.extend(shots, loops, own);
 }
+export function take(audio, id, own = audio.games?.[id]) {
+  if (!own || audio.game === id) return; for (const k in audio.games?.[audio.game] || {}) if (!(k in own)) delete audio[k];
+  Object.assign(audio, own); audio.game = id; audio.wildReady = audio.grown?.[id] === 2; audio._fresh();
+}
+export function loadSounds(audio) {
+  const shots = {}; for (const n in SHOTS) { const { d, n: k, L, wet, carry, worn } = SHOTS[n]; shots[n] = { d, n: k, L, wet, carry, worn }; } for (const n in LOOPS) shots[n] = { d: LOOPS[n].d, wet: n.startsWith('bush') ? 0.8 : 1.2, loop: true }; for (const n in PLACED) shots[n] ??= { wet: 1.2, loop: true };
+  enter(audio, 'woods', shots, PLAIN, OWN);
+}
+export const useSounds = audio => take(audio, 'woods');

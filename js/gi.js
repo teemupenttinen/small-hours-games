@@ -2,15 +2,18 @@
 // door, board or piece of furniture. Every frame the torch, beams, moon and lamps are read off their own shadow maps onto
 // those faces, and rays walked through the grid gather what the faces give back. Light cannot cross a closed face, so
 // nothing leaks between rooms. Every standard material reads the result through a patch on three's shader chunks.
+// In a building larger than the grid (world.office) the grid goes along with the player, a whole number of cells at a time, and ceiling
+// panels (world.panels()) shine straight into the cells: any number of them, shadows of walls and desks included, and no light in three.js for it.
 import * as THREE from 'three';
 import { ROOMS, CELLAR, STAIR, H, CELLAR_Y, roomAt } from './layout.js';
 
-const O = [-0.6, -2.86, -0.6], S = [0.2, 0.26, 0.2], N = [71, 22, 56], COLS = 6, ROWS = 4;  // cell origin, size, count; slices tiled 6 x 4
+const O = [-0.6, -2.86, -0.6], S = [0.2, 0.26, 0.2], N = [71, 22, 56], COLS = 6, ROWS = 4;  // cell origin (where the grid stands still), size, count; slices tiled 6 x 4
 const TH = N[2] * ROWS, AW = N[0] * COLS, AH = TH * 6, CELLS = N[0] * N[1] * N[2];
+const LAMPS = 14, ROAM = [-0.26, 1.6];   // how many panels are read at once; height of a wandering grid's floor, and how far the player may leave its middle
 const fl = v => v.map(x => x.toFixed(4)).join(',');
 
 const GRID = /* glsl */`
-const ivec3 GN = ivec3(${N.join(',')}); const vec3 GO = vec3(${fl(O)}), GS = vec3(${fl(S)});
+const ivec3 GN = ivec3(${N.join(',')}); const vec3 GS = vec3(${fl(S)});   // GO, the origin, is a uniform
 ivec2 giAt(ivec3 c, int f){ return ivec2(c.x+(c.y%${COLS})*${N[0]}, c.z+(c.y/${COLS})*${N[2]}+f*${TH}); }
 `;
 
@@ -21,9 +24,9 @@ function shared() {
   const rt = f => new THREE.WebGLRenderTarget(AW, AH, { type: THREE.HalfFloatType, minFilter: f, magFilter: f, depthBuffer: false, stencilBuffer: false, generateMipmaps: false });
   const vis = new THREE.Data3DTexture(new Uint8Array(CELLS), N[0], N[1], N[2]); vis.format = THREE.RedFormat; vis.type = THREE.UnsignedByteType; vis.minFilter = vis.magFilter = THREE.NearestFilter; vis.unpackAlignment = 1; vis.needsUpdate = true;
   const alb = new THREE.DataTexture(new Uint8Array(AW * AH * 4), AW, AH); alb.minFilter = alb.magFilter = THREE.NearestFilter; alb.needsUpdate = true;
-  G = { irr: rt(THREE.LinearFilter), lo: rt(THREE.NearestFilter), vis, alb, p: new THREE.Vector4(0, 3.3, 0, 0), shadow: new THREE.Vector4(8, 24, 0, 0), lens: new THREE.Vector4(), aim: new THREE.Vector4(), patch: new THREE.Vector4() };
+  G = { irr: rt(THREE.LinearFilter), lo: rt(THREE.NearestFilter), vis, alb, p: new THREE.Vector4(0, 3.3, 0, 0), shadow: new THREE.Vector4(8, 24, 0, 0), lens: new THREE.Vector4(), aim: new THREE.Vector4(), patch: new THREE.Vector4(), org: new THREE.Vector4(), in0: new THREE.Vector4(), in1: new THREE.Vector4(), lp: Array.from({ length: LAMPS }, () => new THREE.Vector4()), lb: Array.from({ length: LAMPS }, () => new THREE.Vector4()) };
   // values inside arrays are handed to every material by reference, so one write here reaches them all
-  Object.assign(THREE.ShaderLib.physical.uniforms, { uGiI: { value: [G.irr.texture, G.lo.texture] }, uGiV: { value: [vis] }, uGiP: { value: [G.p, G.shadow, G.lens, G.aim, G.patch] } });
+  Object.assign(THREE.ShaderLib.physical.uniforms, { uGiI: { value: [G.irr.texture, G.lo.texture] }, uGiV: { value: [vis] }, uGiP: { value: [G.p, G.shadow, G.lens, G.aim, G.patch, G.org, G.in0, G.in1] }, uGiL: { value: G.lp }, uGiB: { value: G.lb } });
   patch(); return G;
 }
 
@@ -38,7 +41,8 @@ vec4 giCookie(sampler2D m, vec2 u, float w){ float b = .03/max(w,.05), k = b/3.4
 #endif
 
 #ifdef STANDARD
-uniform sampler2D uGiI[2]; uniform highp sampler3D uGiV[1]; uniform vec4 uGiP[5];
+uniform sampler2D uGiI[2]; uniform highp sampler3D uGiV[1]; uniform vec4 uGiP[8], uGiL[${LAMPS}], uGiB[${LAMPS}];
+#define GO uGiP[5].xyz
 ${GRID}
 vec3 giTap(vec2 g, float y, int f){ int s = int(y); return textureLod(uGiI[0], (g+vec2(float((s%${COLS})*${N[0]}), float((s/${COLS})*${N[2]}+f*${TH})))/vec2(${AW}.,${AH}.), 0.).rgb; }
 vec3 giCube(vec3 g, vec3 n){ // irradiance for a surface facing n
@@ -52,7 +56,9 @@ vec3 giCell(vec3 p, vec3 n){ // blend with neighbours only where the face betwee
   return b+.5+f;
 }
 vec2 giOct(vec3 n){ n /= abs(n.x)+abs(n.y)+abs(n.z); vec2 e = n.z >= 0. ? n.xy : (1.-abs(n.yx))*vec2(n.x >= 0. ? 1. : -1., n.y >= 0. ? 1. : -1.); return e*.5+.5; }
-float giInside(vec3 p){ vec3 a = p-vec3(-.02,-2.8,-.02), b = vec3(13.02,2.66,10.02)-p; return smoothstep(0., .1, min(min(min(a.x,a.y),a.z), min(min(b.x,b.y),b.z)))*uGiP[0].x; }
+float giInside(vec3 p){ vec3 a = p-uGiP[6].xyz, b = uGiP[7].xyz-p; return smoothstep(0., uGiP[6].w, min(min(min(a.x,a.y),a.z), min(min(b.x,b.y),b.z)))*uGiP[0].x; }
+// ceiling panels seen from beyond the grid: each lights its own room, and nothing stands in the way
+vec3 giPanels(vec3 p, vec3 n){ vec3 e = vec3(0.); for(int i = 0; i < int(uGiP[5].w); i++){ vec4 l = uGiL[i], b = uGiB[i]; if(p.x < b.x || p.x > b.y || p.z < b.z || p.z > b.w) continue; vec3 L = l.xyz-p; float d = dot(L,L), k = inversesqrt(d); e += l.w*(max(dot(n,L)*k, 0.)*max(L.y*k, 0.)/(d+.25)+.012); } return e*vec3(1.,.97,.9); }
 #endif
 `;
   // Soft shadows that sharpen toward contact. shadow.radius carries lamp size / (2 tan half-angle); shadow.intensity the near plane (1 = parallel light).
@@ -139,6 +145,7 @@ gInd = vec4(0.); gNrm = vec4(0.);
 #if defined(STANDARD) && defined(RE_IndirectDiffuse)
   {
     vec3 giP = cameraPosition-vViewPosition*mat3(viewMatrix); float giK = giInside(giP);
+    if(uGiP[5].w > 0. && giK < 1.) irradiance += (1.-giK)*giPanels(giP, inverseTransformDirection(geometryNormal, viewMatrix));
     if(giK > 0.){
       vec3 giN = inverseTransformDirection(geometryNormal, viewMatrix), giF = inverseTransformDirection(nonPerturbedNormal, viewMatrix), giJ = (fract(vec3(fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*uGiP[1].z, vec2(.06711056,.00583715)))))+vec3(0.,.37,.71))-.5)*GS*.8*step(.5, uGiP[1].z), giG = giCell(giP+giJ-giF*dot(giJ,giF), giF);   // looked up a little to the side, a new way each frame, so the grid leaves no steps
       vec3 giE = giCube(giG, giN)*uGiP[0].y+uGiP[0].z*vec3(1.1,1.,.84), giR = giCube(giG, inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix))*uGiP[0].y+uGiP[0].z*vec3(1.1,1.,.84);
@@ -168,11 +175,14 @@ export function outputs(scene) {
 }
 
 // ---------- the solver ----------
+// the grid has moved by uD cells: what was known moves with it, and new cells start dark
 const VERT = 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }';
 const HEAD = /* glsl */`
 precision highp float; precision highp int; precision highp sampler3D;
 layout(location=0) out highp vec4 o;
-uniform sampler3D tVis; ${GRID}
+uniform sampler3D tVis; uniform vec3 uGO;
+#define GO uGO
+${GRID}
 int mask(ivec3 c){ return int(texelFetch(tVis, c, 0).r*255.+.5); }
 bool cellOf(ivec2 q, out ivec3 c, out int f){ f = q.y/${TH}; q.y -= f*${TH}; ivec2 t = q/ivec2(${N[0]},${N[2]}); c = ivec3(q.x-t.x*${N[0]}, t.x+t.y*${COLS}, q.y-t.y*${N[2]}); return c.y < GN.y; }
 const vec3 AX[6] = vec3[6](vec3(-1,0,0),vec3(1,0,0),vec3(0,-1,0),vec3(0,1,0),vec3(0,0,-1),vec3(0,0,1));
@@ -222,7 +232,7 @@ void main(){
 }`;
 
 const GATHER = HEAD + /* glsl */`
-uniform sampler2D tLo; uniform vec3 uSky, uGround, uGlowC[2], uGlowD[2]; uniform float uMix; uniform int uTurn;
+uniform sampler2D tLo; uniform vec3 uSky, uGround, uGlowC[2], uGlowD[2]; uniform float uMix; uniform int uTurn, uLN; uniform vec4 uLamp[${LAMPS}], uBld;   // uBld: x0, z0, x1, z1 of a building that goes on beyond the grid
 void main(){
   ivec2 q = ivec2(gl_FragCoord.xy); ivec3 c; int f; o = vec4(0.,0.,0.,1.); if(!cellOf(q,c,f)) return;
   int m = mask(c); if(m == 63) return;
@@ -232,14 +242,21 @@ void main(){
     float r = (float(i)+fract(float(uTurn)*.6180340+.31))/float(RAYS), a = 6.2831853*(float(i)*.6180340+float(uTurn)*.7548777), s = sqrt(r); // cosine weighted
     vec3 d = normalize(n*sqrt(max(1.-r,.0004))+u*cos(a)*s+v*sin(a)*s); ivec3 h; int hf;
     if(walk(p, d/GS, 1e6, h, hf)) sum += texelFetch(tLo, giAt(h,hf), 0).rgb;
+    else if(uBld.z > uBld.x && all(greaterThan(GO.xz+vec2(h.xz)*GS.xz, uBld.xy)) && all(lessThan(GO.xz+vec2(h.xz)*GS.xz, uBld.zw))) sum += uGround*.4;
     else sum += d.y < 0. ? uGround : uSky*(.55+.45*d.y)+uGlowC[0]*pow(max(dot(d,uGlowD[0]),0.),3.)+uGlowC[1]*pow(max(dot(d,uGlowD[1]),0.),3.);
   }
-  o = vec4(min(sum/float(RAYS)*3.14159265, vec3(200.)), uMix);
+  sum *= 3.14159265/float(RAYS);
+  for(int i = 0; i < uLN; i++){ vec3 L = uLamp[i].xyz-(GO+p*GS); float d2 = dot(L,L); if(d2 > 90.) continue; float k = inversesqrt(d2), w = max(dot(n,L)*k, 0.)*max(L.y*k, 0.); ivec3 h; int hf; if(w > .001 && !walk(p, L/GS, 1., h, hf)) sum += uLamp[i].w*w/(d2+.25)*vec3(1.,.97,.9); }
+  o = vec4(min(sum, vec3(200.)), uMix);
 }`;
+
+const SCROLL = HEAD + /* glsl */`
+uniform sampler2D tA; uniform vec3 uD;
+void main(){ ivec2 q = ivec2(gl_FragCoord.xy); ivec3 c; int f; o = vec4(0.); if(!cellOf(q,c,f)) return; c += ivec3(uD); if(any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, GN))) return; o = texelFetch(tA, giAt(c,f), 0); }`;
 
 const LEVEL = { high: { rays: 8, axes: 3, tap: [8, 24] }, medium: { rays: 6, axes: 2, tap: [5, 14] }, low: { rays: 5, axes: 1, tap: [0, 6] } };
 const _v = new THREE.Vector3(), _q = new THREE.Vector3();
-const PLAIN = [.2, .16, .12];
+const PLAIN = [.2, .16, .12], PANEL = 7;   // what one ceiling panel gives at full
 
 // Mean colour of a material's picture. Slow, so the loading screen asks for them a few at a time (means) and they are remembered.
 // Kept per material, not per picture: a browser may shrink the same picture a little differently the second time.
@@ -266,11 +283,29 @@ export class GI {
     this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.white.needsUpdate = true;
     const u = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v }])), n = (k, f) => Array.from({ length: k }, f), v3 = () => new THREE.Vector3(), v4 = () => new THREE.Vector4(), W = this.white;
     const mat = (f, uni, o = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: f, uniforms: u({ tVis: this.S.vis, ...uni }), depthTest: false, depthWrite: false, ...o });
-    this.inj = mat(INJECT, { tAlb: this.S.alb, tIrr: this.S.irr.texture, tS0: W, tS1: W, tS2: W, tMoon: W, tCookie: W, uSM: n(4, () => new THREE.Matrix4()), uLP: n(3, v3), uLD: n(3, v3), uLC: n(3, v3), uLA: n(3, v4), uMoonD: v3(), uMoonC: v3(), uPP: n(3, v3), uPC: n(3, v3), uPA: n(3, v4) });
-    this.gat = mat(GATHER, { tLo: this.S.lo.texture, uSky: v3(), uGround: v3(), uGlowC: n(2, v3), uGlowD: n(2, v3), uMix: 1, uTurn: 0 }, { transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+    this.inj = mat(INJECT, { uGO: v3(), tAlb: this.S.alb, tIrr: this.S.irr.texture, tS0: W, tS1: W, tS2: W, tMoon: W, tCookie: W, uSM: n(4, () => new THREE.Matrix4()), uLP: n(3, v3), uLD: n(3, v3), uLC: n(3, v3), uLA: n(3, v4), uMoonD: v3(), uMoonC: v3(), uPP: n(3, v3), uPC: n(3, v3), uPA: n(3, v4) });
+    this.gat = mat(GATHER, { tLo: this.S.lo.texture, uGO: v3(), uLN: 0, uLamp: n(LAMPS, v4), uBld: new THREE.Vector4(0, 0, -1, -1), uSky: v3(), uGround: v3(), uGlowC: n(2, v3), uGlowD: n(2, v3), uMix: 1, uTurn: 0 }, { transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+    this.slide = mat(SCROLL, { tA: W, uD: v3() }); this.o = [...O]; if (world.office) { this.cloth = new Set(); this.o[1] = ROAM[0]; this.follow(player.pos, true); } this.frame();
     this.quality('high'); this.colours(); outputs(scene);
   }
   quality(q) { const L = this.L = LEVEL[q] || LEVEL.high; if (this.gat.defines?.RAYS !== L.rays) { this.gat.defines = { RAYS: L.rays }; this.gat.needsUpdate = true; } this.S.shadow.set(L.tap[0], L.tap[1], 0, 0); this.fresh = 24; }
+
+  // ---------- a grid that wanders ----------
+  // tell every shader where the grid is and where its light may be trusted
+  frame() {
+    const o = this.o, S3 = this.S; S3.org.set(o[0], o[1], o[2], 0); for (const m of [this.inj, this.gat, this.slide]) m.uniforms.uGO?.value.set(...o);
+    if (this.world.office) { const b = this.world.plan.SIZE; S3.in0.set(o[0] + .3, -.02, o[2] + .3, 1.2); S3.in1.set(o[0] + N[0] * S[0] - .3, 5, o[2] + N[2] * S[2] - .3, 0); S3.in0.y = -1.3; this.gat.uniforms.uBld.value.set(b.x0, b.z0, b.x1, b.z1); }
+    else { S3.in0.set(-.02, -2.8, -.02, .1); S3.in1.set(13.02, 2.66, 10.02, 0); }
+  }
+  follow(p, now = false) {
+    const o = this.o, b = this.world.plan.SIZE, to = [0, 2].map(a => { const half = N[a] * S[a] / 2, at = a ? p.z : p.x, lo = (a ? b.z0 : b.x0) - .6, hi = (a ? b.z1 : b.x1) + .6 - half * 2; let w = Math.abs(at - half - o[a]) > ROAM[1] || now ? at - half : o[a]; w = Math.max(lo, Math.min(Math.max(lo, hi), w)); return lo + Math.round((w - lo) / S[a]) * S[a]; });
+    const dx = Math.round((to[0] - o[0]) / S[0]), dz = Math.round((to[1] - o[2]) / S[2]); if (!dx && !dz) return; o[0] = to[0]; o[2] = to[1]; if (now) return void (this.key = '');
+    const { irr } = this.S, R = this.renderer, was = R.autoClear, go = (m, t) => { this.tri.material = m; R.setRenderTarget(t); R.render(this.sc, this.cam); }, u = this.slide.uniforms; this.spare ||= irr.clone(); R.autoClear = false;
+    for (const t of [irr, this.spare]) { t.viewport.set(0, 0, AW, AH); t.scissorTest = false; } this.frame(); u.tA.value = irr.texture; u.uD.value.set(dx, 0, dz); go(this.slide, this.spare); u.tA.value = this.spare.texture; u.uD.value.set(0, 0, 0); go(this.slide, irr); R.autoClear = was;
+    this.voxels(); this.fresh = Math.max(this.fresh, 4);
+  }
+  // the panels that shine, for the cells (nearest first) and for everything beyond them
+  lamps(e) { const L = this.world.panels?.(e), Q = this.gat.uniforms, S3 = this.S; if (!L) { Q.uLN.value = 0; S3.org.w = 0; return 0; } const n = Math.min(LAMPS, L.length); let sum = 0; for (let i = 0; i < n; i++) { const l = L[i], b = l.room, w = l.k * l.power * PANEL; Q.uLamp.value[i].set(l.x, l.y - .04, l.z, w); S3.lp[i].set(l.x, l.y, l.z, w); S3.lb[i].set(b.x0 - .06, b.x1 + .06, b.z0 - .06, b.z1 + .06); if (l.d < 40) sum += w; } Q.uLN.value = n; S3.org.w = n; return sum; }
 
   // average colour of a material, from its own texture
   colours() {
@@ -307,7 +342,7 @@ export class GI {
     });
     return cells;
   }
-  cell(p) { return Math.floor((p.x - O[0]) / S[0]) + (Math.floor((p.y - O[1]) / S[1]) + Math.floor((p.z - O[2]) / S[2]) * N[1]) * N[0]; }
+  cell(p) { return Math.floor((p.x - this.o[0]) / S[0]) + (Math.floor((p.y - this.o[1]) / S[1]) + Math.floor((p.z - this.o[2]) / S[2]) * N[1]) * N[0]; }
 
   // A torch on hanging cloth: the bright spot is a soft lamp of its own. Cloth close to a wall is left out, the wall behind already gives that light back.
   spotOnCloth(from, dir, k, out) {
@@ -322,22 +357,22 @@ export class GI {
   // closed faces and their colours, rebuilt when a door or a plank moves
   voxels() {
     const vis = this.S.vis.image.data, alb = this.S.alb.image.data, sub = this.sub ||= new Uint8Array(CELLS * 3), who = this.who ||= new Int16Array(CELLS * 6), off = this.off ||= new Float32Array(CELLS * 6), solid = this.solid ||= new Uint8Array(CELLS);
-    sub.fill(0); who.fill(-1); vis.fill(0); alb.fill(0); solid.fill(0); const B = this.boxes(), st = [1, N[0], N[0] * N[1]], lo = [0, 0, 0], hi = [0, 0, 0], at = (a, i) => O[a] + (i + .5) * S[a];
+    sub.fill(0); who.fill(-1); vis.fill(0); alb.fill(0); solid.fill(0); const B = this.boxes(), st = [1, N[0], N[0] * N[1]], lo = [0, 0, 0], hi = [0, 0, 0], at = (a, i) => this.o[a] + (i + .5) * S[a];
     B.forEach((c, id) => {
       const mn = [c.x0, c.y0, c.z0], mx = [c.x1, c.y1, c.z1], keep = c.tag === 'wall' || c.tag === 'shell' || c.tag === 'door' || !c.tag;
-      for (let a = 0; a < 3; a++) { lo[a] = Math.max(0, Math.ceil((mn[a] - O[a]) / S[a] - .5)); hi[a] = Math.min(N[a] - 1, Math.floor((mx[a] - O[a]) / S[a] - .5)); }
+      for (let a = 0; a < 3; a++) { lo[a] = Math.max(0, Math.ceil((mn[a] - this.o[a]) / S[a] - .5)); hi[a] = Math.min(N[a] - 1, Math.floor((mx[a] - this.o[a]) / S[a] - .5)); }
       for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) for (let x = lo[0]; x <= hi[0]; x++) solid[x + y * st[1] + z * st[2]] |= keep ? 2 : 1;
       for (let a = 0; a < 3; a++) {
-        const b = (a + 1) % 3, d = (a + 2) % 3, cell = (k, v) => Math.floor((v - O[k]) / S[k]);
+        const b = (a + 1) % 3, d = (a + 2) % 3, cell = (k, v) => Math.floor((v - this.o[k]) / S[k]);
         // neighbouring centres i, i+1 with something of the box in between
-        const i0 = Math.max(0, Math.floor((mn[a] - O[a]) / S[a] - .5)), i1 = Math.min(N[a] - 2, Math.ceil((mx[a] - O[a]) / S[a] - .5) - 1); if (i1 < i0) continue;
+        const i0 = Math.max(0, Math.floor((mn[a] - this.o[a]) / S[a] - .5)), i1 = Math.min(N[a] - 2, Math.ceil((mx[a] - this.o[a]) / S[a] - .5) - 1); if (i1 < i0) continue;
         const b0 = Math.max(0, cell(b, mn[b])), b1 = Math.min(N[b] - 1, cell(b, mx[b])), d0 = Math.max(0, cell(d, mn[d])), d1 = Math.min(N[d] - 1, cell(d, mx[d]));
         for (let q = d0; q <= d1; q++) for (let p = b0; p <= b1; p++) {
           let bits = 0; for (let k = 0; k < 4; k++) { const u = at(b, p) + (k & 1 ? .25 : -.25) * S[b], v = at(d, q) + (k & 2 ? .25 : -.25) * S[d]; if (u >= mn[b] && u <= mx[b] && v >= mn[d] && v <= mx[d]) bits |= 1 << k; }
           if (!bits) continue;
           for (let i = i0; i <= i1; i++) {
             const e = i * st[a] + p * st[b] + q * st[d], f = e + st[a], ca = at(a, i), cb = ca + S[a], inA = ca >= mn[a] && ca <= mx[a], inB = cb >= mn[a] && cb <= mx[a]; if (inA && inB) continue;   // it runs through both cells and closes nothing between them
-            sub[e * 3 + a] |= bits; const plane = O[a] + (i + 1) * S[a];
+            sub[e * 3 + a] |= bits; const plane = this.o[a] + (i + 1) * S[a];
             if (!inA) { const w = e * 6 + a * 2 + 1, v = plane - mn[a]; if (who[w] < 0 || v > off[w]) { who[w] = id; off[w] = v; } }
             if (!inB) { const w = f * 6 + a * 2, v = mx[a] - plane; if (who[w] < 0 || v > off[w]) { who[w] = id; off[w] = v; } }
           }
@@ -374,7 +409,7 @@ export class GI {
 
   // Runs before the scene is drawn; reads the shadow maps of the frame before.
   update(dt) {
-    const R = this.renderer, I = this.inj.uniforms, Q = this.gat.uniforms, W = this.world; if (this.stale(dt)) { this.voxels(); this.fresh = Math.max(this.fresh, 3); }
+    const R = this.renderer, I = this.inj.uniforms, Q = this.gat.uniforms, W = this.world; if (W.office) this.follow(this.player.pos); const glow = this.lamps(this.player.pos); if (this.stale(dt)) { this.voxels(); this.fresh = Math.max(this.fresh, 3); }
     const lights = [this.beams.list[0].light, this.beams.list[1].light, this.player.torch]; let jump = 0;
     lights.forEach((l, i) => {
       const map = l.shadow.map?.texture, k = map && l.intensity > 1e-3 ? l.intensity : 0; I['tS' + i].value = map || this.white; I.uLC.value[i].set(l.color.r, l.color.g, l.color.b).multiplyScalar(k);
@@ -383,6 +418,7 @@ export class GI {
       const co = Math.cos(l.angle); I.uLA.value[i].set(co, Math.max(co + 1e-5, Math.cos(l.angle * (1 - l.penumbra))), l.decay, l.distance);
       if (i === 2) { jump = Math.max(jump, Math.min(1, I.uLD.value[2].distanceTo(this.dirWas) * 4)); this.dirWas.copy(I.uLD.value[2]); }
     });
+    jump = Math.max(jump, Math.abs(glow - (this.glow || 0)) / (Math.max(glow, this.glow || 0) + 1.5)); this.glow = glow;
     I.tCookie.value = this.player.torch.map || this.white;
     // lamp sizes for the soft shadows
     for (const b of this.beams.list) { const s = b.light.shadow; s.radius = 1.5 / (2 * Math.tan(b.light.angle)); s.intensity = s.camera.near; }
@@ -406,5 +442,5 @@ export class GI {
     { let o = this.world.amb?.dawn ?? 0; for (const b of this.beams.list) o = Math.max(o, b.level * 3); const w = this.S.shadow; w.w += (Math.min(1, o) - w.w) * Math.min(1, dt * 12); }
     this.S.p.x = 1; this.S.p.z = .09 * h.intensity; R.autoClear = clear;
   }
-  dispose() { this.inj.dispose(); this.gat.dispose(); this.tri.geometry.dispose(); this.white.dispose(); }
+  dispose() { this.inj.dispose(); this.gat.dispose(); this.tri.geometry.dispose(); this.white.dispose(); this.slide.dispose(); this.spare?.dispose(); }
 }

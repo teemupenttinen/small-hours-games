@@ -1,12 +1,14 @@
-# Visiting Hours / The Way Home
+# Visiting Hours / The Way Home / Exit Interview
 
-Two first-person horror games seen through a body camera, on one engine.
+Three first-person horror games seen through a body camera, on one engine.
 
 **Visiting Hours.** You wake at 03:12 in an old log house (hirsitalo) deep in the Finnish forest. Something bright is moving between the trees. Last until dawn.
 
 **The Way Home.** Your car has died, and home is a walk away through the forest, alone, at night. There is a cabin on the way. What you take from its cellar decides what follows you. About ten to fifteen minutes a night, with four different ones to survive.
 
-The second button on the start screen switches between them.
+**Exit Interview.** Your last day at work, on an empty seventh floor. A form on your screen asks a few questions and works out what you are afraid of. Then the building becomes it. Give back three things and find the way out. Eleven different fears, two of them mixed in every night, about ten to fifteen minutes a night.
+
+The buttons on the start screen switch between them.
 
 ## Play
 
@@ -73,6 +75,18 @@ The Way Home lives in `js/woods/` and is loaded only when chosen:
 
 Add `?mode=woods` to start there, with `&cp=bog` for a later part and `&hunter=cow` (guest, mourner, cow, double) to choose who follows.
 
+Exit Interview lives in `js/office/` and is loaded only when chosen:
+
+- `plan.js` the floor plan: rooms, walls, desks, lamps
+- `world.js` colliders, doors, lamps, path-finding; `lights.js` two movable lamps
+- `rooms.js` the building; `props.js` what stands in it
+- `interview.js` the questions, and what the answers say about you
+- `director.js` the story, the pace, the endings
+- `fears/` the eleven nightmares, one file each; `base.js` is what they share, `blend.js` mixes two of them
+- `sound.js`
+
+Add `?mode=office` to start there, with `&cp=floor` (s1, s2, s3, exit) for a later part and `&fear=dark` (eyes, small, deep, tight, hound, party, doctor, fake, call, fall) to choose the nightmare, and `&second=deep` for the one mixed into it.
+
 ## Credits
 
-Furniture, props, plants and surface scans: [Poly Haven](https://polyhaven.com), CC0. [Three.js](https://threejs.org), MIT (`vendor/THREE-LICENSE`). The alien, the creatures of the forest, hands, wallpaper and sound were made for these games.
+Furniture, props, plants and surface scans: [Poly Haven](https://polyhaven.com), CC0. [Three.js](https://threejs.org), MIT (`vendor/THREE-LICENSE`). The alien, the creatures of the forest and the office, hands, wallpaper and sound were made for these games.

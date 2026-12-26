@@ -1,0 +1,4 @@
+// Every fear through its whole life, stepped by hand. Prints what throws.
+import { open } from './lib.mjs'; const o = await open('mode=office&cp=floor&fear=dark');
+console.log(JSON.stringify(await o.page.evaluate(() => { if (!G.ready) return document.getElementById('play').textContent; document.getElementById('play').click(); G.manual = true; const R = {}; for (const a of G.aliens) { const r = [], go = (n, f) => { try { f(); for (let i = 0; i < 20; i++) G.step(1 / 30); } catch (e) { r.push(n + ': ' + e.message); } }; go('start', () => a.start()); for (const n of [1, 2, 3]) go('stage' + n, () => a.stage(n, true)); go('hunt', () => a.hunt(0.5)); go('calm', () => a.calm()); go('face', () => a.face()); go('reset', () => a.reset()); go('second', () => a.second(0.5)); go('second off', () => a.second(0)); R[a.name] = r.length ? r : 'ok'; } return R; }), null, 1));
+console.log(o.logs.slice(0, 5).join('\n').slice(0, 1500)); await o.close(); process.exit(0);

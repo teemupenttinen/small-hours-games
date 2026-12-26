@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Visiting Hours</title>
-<meta name="claude:search" content="Visiting Hours is two first-person survival horror games seen through a body camera, with a dark, realistic found-footage look. In Visiting Hours the player wakes at night in an old Finnish log house, boards up doors and windows, crawls, and hides from aliens until dawn. In The Way Home the player walks home alone through a dark forest with a torch, past a cabin and a bunker, while something follows. Mouse and keyboard or game controller. In the spirit of Alien: Isolation.">
+<meta name="claude:search" content="Visiting Hours is three first-person survival horror games seen through a body camera, with a dark, realistic found-footage look. In Visiting Hours the player wakes at night in an old Finnish log house, boards up doors and windows, crawls, and hides from aliens until dawn. In The Way Home the player walks home alone through a dark forest with a torch, past a cabin and a bunker, while something follows. In Exit Interview a questionnaire in an empty office finds out what the player is afraid of, and the building becomes it. Mouse and keyboard or game controller. In the spirit of Alien: Isolation.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27/%3E%3Ccircle cx=%278%27 cy=%278%27 r=%274%27 fill=%27%23ff3b2e%27/%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
@@ -39,7 +39,7 @@ button:disabled{opacity:.55;cursor:default}#play{font-variant-numeric:tabular-nu
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:22px}
 #bar{height:2px;background:#fff3;margin:0 0 20px;max-width:320px}#bar i{display:block;height:100%;background:var(--ink);transform:scaleX(0);transform-origin:0 0;transition:transform .25s linear}
 .keys{display:grid;grid-template-columns:auto auto;gap:7px 22px;justify-content:start;margin:0 0 22px;font-size:15px}
-.keys span{color:#d6dbd3}body:not([data-mode=woods]) .w,body[data-mode=woods] .h{display:none}
+.keys span{color:#d6dbd3}body:not([data-mode=house]) .h,body:not([data-mode=woods]) .w,body:not([data-mode=office]) .o,body[data-mode=house] .wo{display:none}
 body:not(.pad) .byPad,body.pad .byKey,body[data-pad=ps] .x,body[data-pad=xbox] .p{display:none}body.pad :focus{outline:2px solid #fff;outline-offset:3px}body.pad #view{cursor:none}
 details{margin-bottom:8px}summary{cursor:pointer;padding:8px 0;font-size:15px;color:#d6dbd3}
 .set{display:grid;grid-template-columns:auto 190px;gap:12px 18px;align-items:center;justify-content:start;font-size:15px;padding:6px 0 12px}
@@ -52,7 +52,7 @@ input{accent-color:#eef1ec}
 @media(max-height:640px){h1{font-size:52px}}
 </style>
 </head>
-<body>
+<body data-mode="house">
 <canvas id="view"></canvas>
 <div id="hud" hidden>
   <div id="goal"></div>
@@ -64,23 +64,24 @@ input{accent-color:#eef1ec}
   <h1 id="title">Visiting Hours</h1>
   <p id="lead">It's ten past three in the morning, in an old log house deep in the Finnish forest. The power is out, and something bright is moving between the trees. The police told you to keep the camera running. Last until dawn.</p>
   <div id="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i></i></div>
-  <div class="row"><button id="play" disabled>Loading</button><button id="restart" class="alt" hidden>Start over</button><button id="other" class="alt" disabled>The Way Home</button></div>
+  <div class="row"><button id="play" disabled>Loading</button><button id="restart" class="alt" hidden>Start over</button></div>
+  <div class="row" id="others"><button id="other" class="alt" disabled>The Way Home</button><button id="other2" class="alt" disabled>Exit Interview</button></div>
   <details id="how"><summary>Controls</summary><div class="keys byKey">
     <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div><span>Move, mouse to look</span>
-    <div><kbd>X</kbd></div><span class="h">Crawl. Beams pass over you below a windowsill</span><span class="w">Crawl. Slow, but almost silent</span>
+    <div><kbd>X</kbd></div><span class="h">Crawl. Beams pass over you below a windowsill</span><span class="wo">Crawl. Slow, but almost silent</span>
     <div><kbd>C</kbd></div><span>Crouch</span>
     <div><kbd>Shift</kbd></div><span>Run. Loud</span>
-    <div><kbd>E</kbd></div><span class="h">Use, open, hide, place a plank</span><span class="w">Use, open, take</span>
+    <div><kbd>E</kbd></div><span class="h">Use, open, hide, place a plank</span><span class="wo">Use, open, take</span>
     <div class="h"><kbd>Mouse</kbd></div><span class="h">Hold to hammer. Very loud</span>
-    <div><kbd>F</kbd></div><span class="h">Torch. They can see it</span><span class="w">Torch. Some things need the light, some come to it</span>
+    <div><kbd>F</kbd></div><span class="h">Torch. They can see it</span><span class="w">Torch. Some things need the light, some come to it</span><span class="o">Torch</span>
     <div><kbd>Space</kbd></div><span>Hold your breath</span>
   </div><div class="keys byPad">
     <div><kbd>L</kbd></div><span>Left stick: walk. A light push is a slow, quiet step</span>
     <div><kbd>R</kbd></div><span>Right stick: look</span>
-    <div><kbd class="p">✕</kbd><kbd class="x">A</kbd></div><span class="h">Use, open, hide, place a plank</span><span class="w">Use, open, take</span>
+    <div><kbd class="p">✕</kbd><kbd class="x">A</kbd></div><span class="h">Use, open, hide, place a plank</span><span class="wo">Use, open, take</span>
     <div><kbd class="p">○</kbd><kbd class="x">B</kbd></div><span>Crouch</span>
-    <div><kbd class="p">□</kbd><kbd class="x">X</kbd></div><span class="h">Crawl. Beams pass over you below a windowsill</span><span class="w">Crawl. Slow, but almost silent</span>
-    <div><kbd class="p">△</kbd><kbd class="x">Y</kbd></div><span class="h">Torch. They can see it</span><span class="w">Torch. Some things need the light, some come to it</span>
+    <div><kbd class="p">□</kbd><kbd class="x">X</kbd></div><span class="h">Crawl. Beams pass over you below a windowsill</span><span class="wo">Crawl. Slow, but almost silent</span>
+    <div><kbd class="p">△</kbd><kbd class="x">Y</kbd></div><span class="h">Torch. They can see it</span><span class="w">Torch. Some things need the light, some come to it</span><span class="o">Torch</span>
     <div><kbd class="p">L3</kbd><kbd class="x">LS</kbd></div><span>Run, or hold <span class="p">L1</span><span class="x">LB</span>. Loud</span>
     <div><kbd class="p">L2</kbd><kbd class="x">LT</kbd></div><span>Hold your breath</span>
     <div class="h"><kbd class="p">R2</kbd><kbd class="x">RT</kbd></div><span class="h">Hold to hammer. Very loud</span>
