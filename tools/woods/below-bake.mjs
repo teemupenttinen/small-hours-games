@@ -1,0 +1,10 @@
+// The light of the rooms below. Run after any change of shape in js/woods/below.js (node 22 or newer, about 2 minutes, from anywhere):
+//   nice -n 15 node tools/woods/below-bake.mjs 100      writes assets/woods/below-light.bin.   `... 5 1` only builds and counts triangles
+import fs from 'fs';import zlib from 'zlib';const R=new URL('../../',import.meta.url),F=new URL('assets/woods/below-light.bin',R),FJ=new URL('assets/woods/below-jacket.bin',R);
+(await import('module')).registerHooks({resolve:(s,c,n)=>s==='three'?{url:new URL('vendor/three.module.min.js',R).href,format:'module',shortCircuit:true}:n(s,c),load:(u,c,n)=>n(u,u.startsWith(R.href)&&u.endsWith('.js')?{...c,format:'module'}:c)});
+globalThis.Image=class{decode(){return Promise.resolve()}};globalThis.fetch=async u=>/jacket|robe/.test(u)?new Response(fs.readFileSync(u.includes("robe")?String(FJ.pathname||FJ).replace("jacket","robe"):FJ)):({ok:false});const ctx=new Proxy({},{get:()=>()=>{},set:()=>true});globalThis.document={createElement:()=>({getContext:()=>ctx,width:1,height:1})};
+const THREE=await import('three'),{buildBelow}=await import(new URL('js/woods/below.js',R));
+const w={assets:{tex:{}},scene:new THREE.Scene(),parts:[],solid:c=>c,tvLight:new THREE.PointLight(),renderer:{getRenderTarget:()=>null,setRenderTarget(){},clear(){},render(){}},under:()=>false};
+let t=performance.now(),mx=0,n=0;for(const _ of buildBelow(w)){const d=performance.now()-t;mx=Math.max(mx,d);n++;t=performance.now()}
+let tr=0,dr=0,cast=0;w.below.root.traverse(o=>{if(o.isMesh){dr++;const c=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;tr+=c;if(o.castShadow)cast+=c;console.log(o.name||o.parent.name||'?',c|0)}});console.log('draws',dr,'tris',tr|0,'cast',cast|0,'max step ms',mx|0,'steps',n);
+if(!process.argv[3]){const t=performance.now(),o=w.belowBake(+(process.argv[2]||160));fs.writeFileSync(F,zlib.gzipSync(o,{level:9}));console.log('verts',(o.length-8)/12,'bytes',fs.statSync(F).size,'bake s',((performance.now()-t)/1000).toFixed(1))}
