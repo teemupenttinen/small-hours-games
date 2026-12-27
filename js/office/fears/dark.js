@@ -12,7 +12,7 @@ import { mergeGeometries } from '../../../vendor/addons/BufferGeometryUtils.js';
 const { clamp, lerp, ss, H } = P, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt)), rnd = (a = 0, b = 1) => a + Math.random() * (b - a), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), pick = a => a[Math.floor(Math.random() * a.length)], X = V(1), Y = V(0, 1), Z = V(0, 0, 1);
 export const INFO = { id: 'dark', label: 'the dark', rule: 'Stay where there is light.', face: 'Switch your torch off, and walk.',
   stage1: 'The lamps are going out behind you.', stage2: 'It stands where the light ends.', stage3: 'No lamp lasts now. Know where the next one is.',
-  caught: { head: 'Lights out', text: 'It had been standing beside every lamp you passed. You took it for the dark between them.' },
+  caught: { head: 'Lights out', text: ['It had been standing beside every lamp you passed. You took it for the dark between them.', 'You counted the lamps. You did not count what stood between them.', 'Somebody put the light out for you. They thought you had finished.'] },
   faced: 'You walked the whole way without a light. It walked with you, one hand on your shoulder, as you would with somebody who has never been there before.' };
 
 // ---------- the body (sculpted by tools/office/dark-body.mjs) ----------
@@ -31,7 +31,7 @@ const NOISE = `
     return mix( mix( mix( dH( i ), dH( i + vec3( 1, 0, 0 ) ), f.x ), mix( dH( i + vec3( 0, 1, 0 ) ), dH( i + vec3( 1, 1, 0 ) ), f.x ), f.y ), mix( mix( dH( i + vec3( 0, 0, 1 ) ), dH( i + vec3( 1, 0, 1 ) ), f.x ), mix( dH( i + vec3( 0, 1, 1 ) ), dH( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z ); }`;
 // Wet and black. uPale: how much of it can be made out where nothing shines. uGive: how far it gives way where light falls. uFade: gone altogether (1). It goes the way soot comes off a wall, in flakes from the edges in.
 function wraith(o = {}, crowd = false) {
-  const m = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.36, metalness: 0, envMapIntensity: 0.35, ...o }), u = m.userData.u = { uPale: { value: 0 }, uGive: { value: 1 }, uFade: { value: 0 }, uT: { value: 0 }, uWho: { value: V() }, uTurn: { value: 0 }, uSkin: { value: 0 }, uLit: { value: 1 } }; m.userData.sways = true; const thing = !o.map;
+  const m = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.36, metalness: 0, envMapIntensity: 0.35, ...o }), u = m.userData.u = { uPale: { value: 0 }, uGive: { value: 1 }, uFade: { value: 0 }, uT: { value: 0 }, uWho: { value: V() }, uTurn: { value: 0 }, uSkin: { value: 0 }, uLit: { value: 1 }, uKey: { value: new THREE.Vector4() } }; m.userData.sways = true; const thing = !o.map;
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n varying vec3 vRest; varying float vAo, vSk; ${thing ? 'attribute vec3 aRest; attribute float aAo, aSkin;' : ''} ${crowd ? 'attribute float aHead; uniform vec3 uWho; uniform float uTurn; varying float vFar;' : ''}`)
@@ -39,7 +39,7 @@ function wraith(o = {}, crowd = false) {
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n ${crowd ? 'objectNormal = dTurn( objectNormal + vec3( 0., 0., 0. ) ) - dTurn( vec3( 0. ) );' : ''}`);
     if (crowd) s.vertexShader = s.vertexShader.replace('void main() {', `// each turns its head after whoever goes by
       vec3 dTurn( vec3 p ) { vec3 q = ( inverse( mat3( instanceMatrix ) ) * ( uWho - instanceMatrix[ 3 ].xyz ) ); float a = clamp( atan( q.x, q.z ), -1.25, 1.25 ) * uTurn * aHead, c = cos( a ), s = sin( a ); return vec3( c * p.x + s * p.z, p.y, -s * p.x + c * p.z ); }\n void main() {`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n varying vec3 vRest; varying float vAo, vSk; uniform float uPale, uGive, uFade, uT, uSkin, uLit; ${crowd ? 'varying float vFar;' : ''}${NOISE}\n float dW = 0.;`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n varying vec3 vRest; varying float vAo, vSk; uniform float uPale, uGive, uFade, uT, uSkin, uLit; uniform vec4 uKey; ${crowd ? 'varying float vFar;' : ''}${NOISE}\n float dW = 0.;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n ${thing ? `dW = smoothstep( .42, .72, .7 * dN( vRest * vec3( 9., 4., 9. ) ) + .3 * dN( vRest * 38. ) ); roughnessFactor = mix( mix( .80, .42, dW ), mix( .66, .40, dW ), vSk ); diffuseColor.rgb *= ( .55 + .9 * dN( vRest * 60. ) ) * mix( mix( 1.5, .55, dW ), 1.25, vSk ); diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.25, 1.02, .9 ), vSk );
         if ( uSkin > 0. ) { // near a lamp: skin that has been wet for years. Blotches, veins, dirt in the folds; the cloth stays black
           vec3 q = vRest; float bl = .6 * dN( q * 17. ) + .4 * dN( q * 41. + 3. ), ve = 1. - smoothstep( 0., .075, abs( dN( q * 23. + 1.6 * vec3( dN( q * 9. ), dN( q * 9. + 4. ), dN( q * 9. + 8. ) ) ) - .5 ) ), we = smoothstep( .38, .66, dN( q * 31. + 2. ) );
@@ -47,10 +47,13 @@ function wraith(o = {}, crowd = false) {
           diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( .009, .009, .011 ) * ( .5 + dN( q * 90. ) ), sk * uLit, vSk ), uSkin ); roughnessFactor = mix( roughnessFactor, mix( .62, mix( .62, .20, we ), vSk ), uSkin ); }` : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n ${thing ? `{ float px = length( fwidth( vRest ) ), k = smoothstep( .006, .0008, px ); vec3 q = vRest * vec3( 150., 60., 150. ); normal = normalize( normal + k * mix( .5, .2, vSk ) * ( vec3( dN( q ), dN( q + 7. ), dN( q + 13. ) ) - .5 ) + .16 * ( vec3( dN( q * .22 ), dN( q * .22 + 5. ), dN( q * .22 + 9. ) ) - .5 ) );
         if ( uSkin > 0. ) { vec3 r = vRest; float a = 1. - abs( 2. * dN( r * vec3( 95., 60., 95. ) ) - 1. ), h = ( .0011 * a * a + .0007 * dN( r * 330. ) + .0022 * dN( r * 34. ) ) * mix( .5, 1., vSk ) * uSkin; vec3 sx = dFdx( vViewPosition ), sy = dFdy( vViewPosition ), R1 = cross( sy, normal ), R2 = cross( normal, sx ); float dt = dot( sx, R1 ); normal = normalize( abs( dt ) * normal - sign( dt ) * ( dFdx( h ) * R1 + dFdy( h ) * R2 ) ); } }` : ''}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n { float rim = 1. - saturate( abs( dot( normal, normalize( vViewPosition ) ) ) ); totalEmissiveRadiance += uPale * vec3( .82, .96, 1.12 ) * ${thing ? '( .20 + .55 * saturate( normal.y * .6 + .4 ) + 1.5 * rim * rim ) * vAo * vAo' : '1.6 * diffuseColor.rgb'}${crowd ? ' * smoothstep( 8.5, 2.5, vFar )' : ''}; }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n { float rim = 1. - saturate( abs( dot( normal, normalize( vViewPosition ) ) ) ); totalEmissiveRadiance += uPale * vec3( .82, .96, 1.12 ) * ${thing ? '( .20 + .55 * saturate( normal.y * .6 + .4 ) + 1.5 * rim * rim ) * vAo * vAo' : '1.6 * diffuseColor.rgb'}${crowd ? ' * smoothstep( 8.5, 2.5, vFar )' : ''};
+        if ( uKey.w > 0. ) { // a glimmer just beside the lens (camera space): it finds wet skin and nothing else. No wall ever shows by it
+          vec3 kl = uKey.xyz + vViewPosition; float kd = length( kl ); kl /= kd; vec3 ke = normalize( vViewPosition ); float nl = saturate( dot( normal, kl ) ), sp = pow( saturate( dot( normal, normalize( kl + ke ) ) ), 70. );
+          totalEmissiveRadiance += uKey.w * vec3( 1., .88, .72 ) * ( diffuseColor.rgb * nl + ( .03 + .30 * pow( 1. - saturate( dot( normal, ke ) ), 3. ) ) * sp * smoothstep( 0., .2, nl ) ) * vAo * vAo / ( .02 + kd * kd ); } }`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { reflectedLight.directDiffuse *= vAo; reflectedLight.indirectDiffuse *= vAo; reflectedLight.directSpecular *= vAo * vAo; reflectedLight.indirectSpecular *= vAo * vAo;
-          float e = dot( reflectedLight.directDiffuse + .6 * reflectedLight.indirectDiffuse, vec3( .3333 ) ) / max( dot( diffuseColor.rgb, vec3( .3333 ) ), 1e-4 ), g = max( uGive * smoothstep( .03, .55, e ), uFade );
+          float e = dot( reflectedLight.directDiffuse + .6 * reflectedLight.indirectDiffuse, vec3( .3333 ) ) / max( dot( diffuseColor.rgb, vec3( .3333 ) ), 1e-4 ), g = max( uGive * smoothstep( .03, .26, e ), uFade );
           float n = .62 * dN( vRest * vec3( 21., 13., 21. ) + vec3( 0., uT * .5, 0. ) ) + .28 * dN( vRest * 63. ) + .1 * fract( 52.9829 * fract( dot( gl_FragCoord.xy, vec2( .06711, .00584 ) ) ) ); if ( g > .001 && g * 1.06 > n ) discard;
           float burn = smoothstep( .16, 0., n - g * 1.06 ) * step( .001, g ); reflectedLight.directSpecular *= 1. - burn; reflectedLight.directDiffuse *= 1. - .8 * burn; }`);
   };
@@ -203,10 +206,12 @@ function deskLamps(W, at) {
 }
 
 // ---------- what it does ----------
-const LIFE = [0, 42, 27, 18], MANY = [0, 20, 8, 4], WEAK = [0, 0.06, 0.2, 0.34], LIT = 0.13, WALK = 56, WADE = 0.3;      // LIFE: seconds a lamp lasts under you. MANY: how many shine at a time. WEAK: how tired the torch is. WALK: metres through the last corridor; WADE: how much of each step the dark keeps
+const LIFE = [0, 42, 27, 18], MANY = [0, 20, 8, 4], WEAK = [0, 0.06, 0.2, 0.34], LIT = 0.13, WALK = 46;      // LIFE: seconds a lamp lasts under you. MANY: how many shine at a time. WEAK: how tired the torch is. WALK: metres through the last corridor; WADE: how much of each step the dark keeps
 // lamps left on when the first and the second thing are given back: [zone, x, z]
 const KEEP = [null, [['nw', 6.4, 4.4], ['nw', 2.4, 2], ['ne', 10.6, 4.4], ['ne', 14.6, 2], ['sw', 2.4, 9.6], ['sw', 6.4, 7.2], ['se', 14.6, 9.6], ['hr', 19.2, 2.4], ['meeting', 23.8, 3.5], ['passage', 21.6, 5.8], ['boss', 23.8, 9], ['corrW', 2.4, 12.46], ['corrE', 12, 12.46], ['corrL', 22.4, 12.46], ['kitchen', 3, 15], ['toilets', 7.86, 15], ['archive', 12.5, 14.9], ['archive', 12.5, 17.4], ['server', 17.5, 16.2], ['lobby', 22.7, 15], ['lobby', 22.7, 17.4]],
   [['nw', 6.4, 4.4], ['se', 14.6, 9.6], ['hr', 19.2, 2.4], ['boss', 23.8, 9], ['corrW', 2.4, 12.46], ['corrE', 12, 12.46], ['corrL', 22.4, 12.46], ['archive', 12.5, 14.9], ['server', 17.5, 16.2], ['lobby', 22.7, 15]]];
+const CLOSE = ['gutter', 'pass', 'hand', 'glimpse'];      // what it does close to you and without harm
+let AGAIN = null;      // what it has done tonight already, carried over a retry: nothing comes twice
 let CAUGHT = 0;      // no two catches in a row are alike
 const FX = ['exposure', 'fade', 'breath', 'dread', 'shake', 'glitch'], LOOPS = ['dark_close', 'heart', 'o_fear'];
 
@@ -221,19 +226,19 @@ export class Dark extends Fear {
     this.desks = deskLamps(world, at); scene.add(this.desks.group);
     this.isles = [...world.lamps.filter(l => l.zone !== 'exit').map(l => ({ lamp: l, x: l.x, z: l.z, y: 2.4 })), ...at.map((l, i) => ({ desk: i, x: l.x, z: l.z, y: l.y0 + 0.4, l }))].map((i, n) => ({ n, on: false, left: 99, cool: 0, dying: 0, k: 0, ...i }));
     this.gates = P.WALLS.filter(w => !w.out).flatMap(w => w.open.filter(o => o.kind === 'gap' || o.kind === 'door').map(o => ({ axis: w.axis, at: w.at, u0: o.u0, u1: o.u1, id: o.id })));
-    this.was = new Map(); this.clear();
+    this.key = new THREE.Vector4(); this.was = new Map(); this.clear();
   }
   top(x, z, y) { const r = this.world.ray(x, 1.25, z, 0, -1, 0, 0.9, 'solid'); return r ? r.c.y1 : y; }
-  clear() { Object.assign(this, { m: 0, lit: true, here: null, act: { kind: 'away', t: 0, dur: 6 }, fade: 1, pale: 0, burn: 0, dim: 0, stut: 0, stutK: 0, nextStut: 8, inDark: 0, route: null, routeT: 0, thinkT: 0, dying: [], plan: null, wall: 0, wallTo: 0, fig: 0, figTo: 0, win: 0, winTo: 0, mk: 0, mkTo: 0, said: {}, used: false, blackout: 0, backT: 0, walked: 0, scares: 0, exitT: 0, exitOn: 0, grabT: 0, still: 0, lampsAt: 5, steps: 0, guest: false, later: [], out: false, outT: 0, nextT: 0, fresh: false, had: { gutter: 0, touch: 0, corner: 0, place: 0 }, stood: null, still2: null, cornerAt: null, mvT: 0, stT: 0, hold: 0 }); }
-  get black() { return this.act.kind === 'gutter' && this.act.off; }
+  clear() { Object.assign(this, { m: 0, lit: true, here: null, act: { kind: 'away', t: 0, dur: 6 }, fade: 1, pale: 0, burn: 0, dim: 0, stut: 0, stutK: 0, nextStut: 8, inDark: 0, route: null, routeT: 0, thinkT: 0, dying: [], plan: null, wall: 0, wallTo: 0, fig: 0, figTo: 0, win: 0, winTo: 0, mk: 0, mkTo: 0, said: {}, used: false, blackout: 0, backT: 0, walked: 0, scares: 0, exitT: 0, exitOn: 0, grabT: 0, still: 0, lampsAt: 5, steps: 0, guest: false, later: [], out: false, outT: 0, nextT: 0, fresh: false, had: { touch: 0, corner: 0, place: 0, close: [], lv: [] }, levelT: 0, tryT: 0, lampT: 0, safeT: 0, stepN: 0, stood: null, still2: null, cornerAt: null, mvT: 0, stT: 0, hold: 0 }); }
+  get black() { return ['gutter', 'pass', 'glimpse'].includes(this.act.kind) && this.act.off; }
   get hunting() { return this.state === 'hunt'; }
   get loose() { return this.state === 'hunt' || this.state === 'guest' && this.out; }
   snd(n, o) { return this.G?.audio?.play?.(n, o); }
 
   // ---------- called by the story ----------
-  start() { if (this.active) this.reset(); super.start(); this.clear(); this.desks.group.visible = true; this.body.look({ uFade: 1 }); }
+  start() { if (this.active) this.reset(); super.start(); this.clear(); if (AGAIN) { this.had = AGAIN; AGAIN = null; } this.desks.group.visible = true; this.body.look({ uFade: 1 }); }
   stage(n, now = false) {
-    if (this.guest) return; this.unblink(); super.stage(n, now); this.tide.mesh.visible = this.marks.mesh.visible = true; const k = KEEP[n]; [this.wallTo, this.figTo, this.winTo, this.mkTo] = [[0, 0, 0, 0], [0.30, 0, 0.1, 0.3], [0.58, 0.85, 0.42, 0.8], [1, 0.75, 1, 1]][n]; if (now) [this.wall, this.fig, this.win, this.mk] = [this.wallTo, this.figTo, this.winTo, this.mkTo];
+    if (this.guest) return; this.unblink(); super.stage(n, now); this.levelT = this.tryT = 0; this.tide.mesh.visible = this.marks.mesh.visible = true; const k = KEEP[n]; [this.wallTo, this.figTo, this.winTo, this.mkTo] = [[0, 0, 0, 0], [0.30, 0, 0.1, 0.3], [0.58, 0.85, 0.42, 0.8], [1, 0.75, 1, 1]][n]; if (now) [this.wall, this.fig, this.win, this.mk] = [this.wallTo, this.figTo, this.winTo, this.mkTo];
     // which go on shining. At stage 3 only what ensure() lights
     const stays = i => k && i.lamp && k.some(q => q[0] === i.lamp.zone && Math.abs(q[1] - i.x) < 1 && Math.abs(q[2] - i.z) < 0.9), end = [];
     for (const i of this.isles) { if (i.lamp) this.own(i.lamp); const on = stays(i); if (on) { i.left = this.life(i); if (!i.on) this.set(i, true, now); else if (i.lamp) i.lamp.goal = this.glowOf(i); } else if (i.lamp && !i.on && i.lamp.goal > 0) i.on = true; if (!on && i.on) end.push(i); }
@@ -241,10 +246,10 @@ export class Dark extends Fear {
     else { const p = this.G?.player.pos || P.START; this.dying = end.sort((a, b) => Math.hypot(b.x - p.x, b.z - p.z) - Math.hypot(a.x - p.x, a.z - p.z)); this.dieT = 1.2; }
     if (now) { for (let q = 0; q < this.tide.ceil; q++) this.sootGoal(q); this.tide.soot.array.set(this.tide.goal); this.tide.soot.needsUpdate = true; } this.sootT = 0;
   }
-  hunt(p = 0.4) { if (this.guest || this.facing) return; const was = this.state; this.unblink(); super.hunt(p); if (was === 'quiet') { this.act = { kind: 'away', t: 0, dur: 2.5 }; this.nextStut = 3; } }
+  hunt(p = 0.4) { if (this.guest || this.facing) return; const was = this.state; this.unblink(); super.hunt(p); if (was === 'quiet') { this.act = { kind: 'away', t: 0, dur: 2.5 }; this.nextStut = 3; this.huntT = 0; this.seenYet = false; } }
   calm() { if (this.state !== 'hunt' || this.facing) return; super.calm(); if (this.act.kind !== 'away') this.withdraw(9); else this.act.dur = 12; }
   reset() {
-    const own = !this.guest; this.unblink(); super.reset(); const { G, world: W } = this; for (const [l, o] of this.was) Object.assign(l, o); this.was.clear(); for (const i of this.isles) { i.on = false; i.left = 99; i.cool = i.dying = i.k = 0; if (i.desk !== undefined) this.desks.glow(i.desk, 0); } if (G) { for (const b of ['dark0', 'dark1', 'darkG']) G.beams.free(b); G.audio.set('dark_close', 0); if (own) { G.player.interference = 0; this.quiet(); } }
+    const own = !this.guest; this.unblink(); super.reset(); const { G, world: W } = this; if (W.lampOwner === 'dark') W.lampOwner = null; for (const [l, o] of this.was) Object.assign(l, o); this.was.clear(); for (const i of this.isles) { i.on = false; i.left = 99; i.cool = i.dying = i.k = 0; if (i.desk !== undefined) this.desks.glow(i.desk, 0); } if (G) { for (const b of ['dark0', 'dark1', 'darkG']) G.beams.free(b); G.audio.set('dark_close', 0); if (own) { G.player.interference = 0; this.quiet(); } }
     for (const o of [this.tide.mesh, this.marks.mesh, this.shade.mesh, this.desks.group, this.others.group]) o.visible = false; this.tide.soot.array.fill(0); this.tide.soot.needsUpdate = true; this.tide.goal.fill(0); if (this.fogged) { W.setAmbient(this.fogged); this.fogged = null; } this.body.look({ uFade: 1, uGive: 1, uPale: 0 }); this.clear();
   }
   // Another fear's night, and this one lives in it too: soot under the ceiling and round the dead lamps, wet fingers on the walls, and now and then it stands in a dark place ahead and comes on while nobody looks.
@@ -254,6 +259,8 @@ export class Dark extends Fear {
     this.guest = k; this.level = 1; this.pressure = 0.15 + 0.35 * k; this.tide.mesh.visible = this.marks.mesh.visible = true; this.wallTo = 0.14 + 0.22 * k; this.mkTo = 0.25 + 0.5 * k;
   }
   visit(dt) {
+    // the first fear is about to hunt, or does: this one goes, and nothing of it counts until that is over
+    if (this.hold === true) { if (this.out) { this.leave(rnd(14, 24)); if (this.act.kind === 'peek') this.act.dur = 0; } this.m = Math.max(0, this.m - dt * 0.4); return; }
     this.nextT -= dt; if (!this.out) { this.m = Math.max(0, this.m - dt * 0.4); if (this.nextT < 0) { this.out = true; this.outT = 0; this.away(0); } return; }
     const k = this.act.kind, near = k === 'stand' || k === 'over'; this.outT += dt; if (this.lit || this.burn > 0.05 && k === 'stand') this.m = Math.max(0, this.m - dt * 0.34); else if (near && this.inDark > 0.9 && (k === 'over' || !this.world.blocked(this.G.player.eye.x, this.G.player.eye.y, this.G.player.eye.z, this.pos.x, 1.75, this.pos.z))) this.m += dt / lerp(20, 14, this.guest) * (this.G.player.torchOn ? 1 : 1.55);
     if (this.m >= 1) return this.given(); if (this.outT > 34 && k !== 'over') this.leave(rnd(28, 46));
@@ -297,15 +304,19 @@ export class Dark extends Fear {
   lamps(dt) {
     const G = this.G, p = G.player.pos; if (this.fresh) { this.fresh = false; const i = this.isles.filter(q => q.lamp && Math.hypot(q.x - p.x, q.z - p.z) < 3 && !this.world.blocked(p.x, 1.2, p.z, q.x, 2.4, q.z)).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]; if (i && this.level === 3) this.set(i, true, true); }      // a retry puts the player down only after stage(): it starts under a lamp
     this.lightT = (this.lightT || 0) - dt; if (this.lightT <= 0) { this.lightT = 0.12; const g = this.light = this.glow(p.x, p.z); this.lit = g >= LIT; let b = null, bd = 3.4; for (const i of this.isles) if (i.on) { const d = Math.hypot(i.x - p.x, i.z - p.z) + (i.desk !== undefined ? 0.4 : 0); if (d < bd) { bd = d; b = i; } } this.here = this.lit ? b : null; }
-    this.inDark = this.lit ? 0 : this.inDark + dt; if (!this.level || this.guest) return;
+    this.inDark = this.lit ? 0 : this.black ? this.inDark : this.inDark + dt;      // the dark it makes itself does not count against you
+    if (!this.level || this.guest) return;
     // the ones that are to go when a thing has been given back go one after the other, the farthest first, so that the dark comes up from behind
     if (this.dying.length && (this.dieT -= dt) < 0) { const i = this.dying.findIndex(q => q !== this.here && !this.seen(q.x, 2.4, q.z)), q = this.dying.splice(Math.max(0, i), 1)[0]; if (q === this.here && this.level < 3) q.left = Math.min(q.left, 12); else this.kill(q); this.dieT = this.dying.length > 8 ? rnd(0.35, 0.9) : rnd(0.8, 2.2); }
-    this.remember(dt); const gut = this.act.kind === 'gutter' ? this.act.i : null; this.safeT = !gut && this.here?.lamp && this.hunting && !this.guest ? (this.safeT || 0) + dt : 0;
-    if (this.safeT > 2.6 && !this.had.gutter && this.here.left > 6 && this.act.kind !== 'over' && (this.gutT = (this.gutT || 0) - dt) < 0) { this.gutT = 0.3; this.gutter(this.here); }      // once: when you have been under a light long enough to believe in it
-    for (const i of this.isles) { i.cool = Math.max(0, i.cool - dt); if (!i.on) { i.gut = 0; continue; } if (i === gut) continue; if (i.lamp && !i.dying && !i.lamp.goal) i.lamp.goal = this.glowOf(i); i.t = (i.t || 0) + dt;
+    this.remember(dt); this.levelT += dt; const gut = CLOSE.includes(this.act.kind) ? this.act.i : null, H = this.had, L = this.level; this.safeT = !gut && this.here?.lamp && this.lit && p.x < 25 ? this.safeT + dt : 0;
+    // Every hunt shows you once, early, what is hunting: whoever keeps under the lamps must have seen it too. Not on the way from lamp to lamp, and not while you turn: you would miss it
+    if (this.hunting) { this.huntT = (this.huntT || 0) + dt; if (CLOSE.includes(this.act.kind)) this.seenYet = true; if (!this.seenYet && this.huntT > 4.5 && this.m < 0.2 && this.lit && !(this.here?.left < 7) && !['over', 'peek', 'slip', 'blink'].includes(this.act.kind) && (this.glT = (this.glT || 0) - dt) < 0) { this.glT = 0.2; const y = G.player.look.yaw, still = Math.abs(wrap(y - (this.glY ?? 9))) < 0.1; this.glY = y; if (still && this.glimpse()) this.seenYet = true; } }
+    // Close, once in every stage, and to you above all if you do everything right: when you have been under a light long enough to believe in it. Three things, never one of them twice
+    if (!H.lv[L] && this.safeT > (this.hunting ? 1.6 : 3) && (this.hunting ? this.levelT > 3 : this.levelT > 16) && this.here.left > 6 && !['over', 'peek', 'slip', 'blink'].includes(this.act.kind) && (this.gutT = (this.gutT || 0) - dt) < 0) { this.gutT = 0.25; this.tryT += 0.25; const O = { 1: ['gutter', 'pass', 'hand'], 2: ['pass', 'gutter', 'hand'], 3: ['hand', 'pass', 'gutter'] }[L].filter(n => !H.close.includes(n)); for (const n of O.slice(0, this.tryT > 3 ? 3 : 1)) if (this[n](this.here)) { H.close.push(n); H.lv[L] = 1; break; } }
+    for (const i of this.isles) { i.cool = Math.max(0, i.cool - dt); if (!i.on) { i.gut = 0; continue; } if (i === gut || this.act.all?.includes(i)) continue; if (i.lamp && !i.dying && !i.lamp.goal) i.lamp.goal = this.glowOf(i); i.t = (i.t || 0) + dt;
       if (i.dying) { i.dying -= dt; if (i.spot) { i.k = 0.25 + 0.75 * Math.max(0, Math.sin(i.dying * 40)); this.desks.glow(i.desk, i.k); } if (i.dying <= 0) { i.dying = 0; if (i.spot) { const b = G.beams.claim(i.spot); if (b) b.flicker = 0; } this.set(i, false); this.snd('dark_bulb', { pos: V(i.x, i.y, i.z), gain: 0.8 }); this.sootT = 0; } continue; }
       if (i === this.here) { i.left -= dt * (this.hunting ? 1 : 0.4); const f = ss(6, 0.5, i.left); if (i.lamp) { i.lamp.flicker = f * 0.75; i.lamp.goal = this.glowOf(i) * (1 - 0.35 * f); } else { const b = G.beams.claim(i.spot); if (b) b.flicker = f * 0.7; } if (i.left <= 0) this.kill(i); } else if (i.lamp && i.lamp.flicker > 0.2) i.lamp.flicker = 0.12; }
-    if (this.state !== 'grab' && (this.ensT = (this.ensT || 0) - dt) < 0 && !this.dying.length) { this.ensT = 0.5; this.ensure(); }
+    if (this.state !== 'grab' && !this.black && (this.ensT = (this.ensT || 0) - dt) < 0 && !this.dying.length) { this.ensT = 0.5; this.ensure(); }
     if (this.blackout > 0) { this.blackout -= dt; }
   }
   // ceilings blacken round every lamp that is out, and at the end everywhere but round those that shine
@@ -313,22 +324,30 @@ export class Dark extends Fear {
   soot(dt) {
     const T = this.tide, g = this.level ? 1 : 0; if (!g) return; const n = this._sq ||= { i: 0 }; for (let k = 0; k < 90; k++) { this.sootGoal(n.i); n.i = (n.i + 1) % T.ceil; } if ((this.sootT -= dt) > 0) return; this.sootT = 0.12; const a = T.soot.array, r = 0.12 * 0.16; let ch = false; for (let i = 0; i < T.ceil; i++) { const d = T.goal[i] - a[i]; if (Math.abs(d) > 0.004) { a[i] += clamp(d, -r * 2, r); ch = true; } } if (ch) T.soot.needsUpdate = true;
     for (const [k, r2] of [['wall', 0.03], ['fig', 0.03], ['win', 0.04], ['mk', 0.05]]) { const d = this[k + 'To'] - this[k]; this[k] += clamp(d, -0.12 * r2 * 4, 0.12 * r2); } T.u.uWall.value = this.wall; T.u.uFig.value = this.fig; T.u.uWin.value = this.win; this.marks.u.uK.value = this.mk;
-    if (this.level >= 2) { const W = this.world; this.fogged ||= { moon: W.amb.moon, hemi: W.amb.hemi, env: W.amb.env }; const k = 1 - this.win; W.setAmbient({ moon: this.fogged.moon * (0.06 + 0.94 * k), hemi: this.fogged.hemi * (0.25 + 0.75 * k), env: this.fogged.env * (0.3 + 0.7 * k) }); }
+    if (this.level >= 2 && this.state !== 'grab') { const W = this.world; this.fogged ||= { moon: W.amb.moon, hemi: W.amb.hemi, env: W.amb.env }; const k = 1 - this.win; W.setAmbient({ moon: this.fogged.moon * (0.06 + 0.94 * k), hemi: this.fogged.hemi * (0.25 + 0.75 * k), env: this.fogged.env * (0.3 + 0.7 * k) }); }
   }
 
   // ---------- where it stands ----------
   // a free place in the dark, somewhere between a and b metres from the player and off (radians) from the middle of the picture
-  spot(a, b, off0, off1, { los = true, tries = 12, dark = 0.07 } = {}) { const p = this.G.player, h = p.yaw, W = this.world; for (let i = 0; i < tries; i++) { const s = Math.random() < 0.5 ? 1 : -1, w = h + s * rnd(off0, off1), d = rnd(a, b), q = W.standNear(p.pos.x - Math.sin(w) * d, p.pos.z - Math.cos(w) * d, 0.5); if (!q) continue; const e = Math.hypot(q.x - p.pos.x, q.z - p.pos.z); if (e < a * 0.95 || this.glow(q.x, q.z) > dark) continue; if (los !== null && W.blocked(p.eye.x, p.eye.y, p.eye.z, q.x, 1.9, q.z, 'sight') === los) continue; return q; } return null; }
+  // how much of somebody standing there could be made out, 0..1: a door frame, a cupboard, a partition covers the rest
+  shows(x, z) { const e = this.G.player.eye, a = Math.atan2(x - e.x, z - e.z) + Math.PI / 2, c = Math.cos(a) * 0.24, n = Math.sin(a) * 0.24; let k = 0; for (const [u, y] of [[0, 1.98], [1, 1.62], [-1, 1.62], [0.8, 1.05], [-0.8, 1.05], [0, 0.45]]) if (!this.world.blocked(e.x, e.y, e.z, x + n * u, y, z + c * u, 'sight')) k++; return k / 6; }
+  // it may stand there only if it is black there, or if something hides most of it
+  hides(x, z) { const g = Math.max(this.glow(x, z), this.glow(x, z, 1.9)), k = this.shows(x, z); return k > 0 && (g < 0.012 || k < 0.7 && g < 0.07); }
+  // what the torch finds is an empty place. What it leaves is not
+  shy(x = this.pos.x, z = this.pos.z) { return ss(0.02, 0.10, Math.max(this.beam(x, 1.75, z), this.beam(x, 1.0, z))); }
+  spot(a, b, off0, off1, { los = true, tries = 16, dark = 0.07 } = {}) { const p = this.G.player, h = p.yaw, W = this.world; for (let i = 0; i < tries; i++) { const s = Math.random() < 0.5 ? 1 : -1, w = h + s * rnd(off0, off1), d = rnd(a, b), q = W.standNear(p.pos.x - Math.sin(w) * d, p.pos.z - Math.cos(w) * d, 0.5); if (!q) continue; const e = Math.hypot(q.x - p.pos.x, q.z - p.pos.z); if (e < a * 0.95 || this.glow(q.x, q.z) > dark) continue; if (los !== null && W.blocked(p.eye.x, p.eye.y, p.eye.z, q.x, 1.9, q.z, 'sight') === los) continue; if (los === true && !this.hides(q.x, q.z)) continue; return q; } return null; }
   put(x, z, yaw = this.toYou(x, z)) { this.pos.x = x; this.pos.z = z; this.pos.y = 0; this.yaw = yaw; this.route = null; this.body.land(x, z, yaw); }
   toYou(x, z) { const p = this.G.player.pos; return Math.atan2(p.x - x, p.z - z); }
   go(x, z, speed, dt) { const p = this.pos; if (!this.route || (this.routeT -= dt) < 0 && Math.hypot(this.rx - x, this.rz - z) > 0.6) { this.route = this.world.path(p.x, p.z, x, z); this.ri = 1; this.routeT = 0.5; this.rx = x; this.rz = z; } const r = this.route; if (!r) return false; let left = speed * dt; while (left > 0 && this.ri < r.length) { const q = r[this.ri], d = Math.hypot(q.x - p.x, q.z - p.z); if (d <= left) { p.x = q.x; p.z = q.z; left -= d; this.ri++; } else { p.x += (q.x - p.x) / d * left; p.z += (q.z - p.z) / d * left; left = 0; } } return this.ri < r.length; }
-  footfall(f) { if (this.fade > 0.9 || this.act.kind === 'over') return; this.snd('dark_step', { pos: V(f.b.x, 0.05, f.b.z), gain: 0.55 }); }
+  footfall(f) { if (this.fade > 0.9 || this.act.kind === 'hand' || this.state === 'grab' || this.act.kind === 'over') return; this.snd('dark_step', { pos: V(f.b.x, 0.05, f.b.z), gain: 0.55 }); }
   away(secs) { this.act = { kind: 'away', t: 0, dur: secs }; }
   withdraw(secs = rnd(2.5, 5)) { this.unblink(); if (this.act.kind === 'gone' || this.act.kind === 'away') return; const a = this.toYou(this.pos.x, this.pos.z) + Math.PI, W = this.world; let to = null; for (const k of [0, 0.5, -0.5, 1, -1]) { const q = W.standNear(this.pos.x + Math.sin(a + k) * 3, this.pos.z + Math.cos(a + k) * 3, 0.6); if (q && W.path(this.pos.x, this.pos.z, q.x, q.z)) { to = q; break; } } this.act = { kind: 'gone', t: 0, dur: 0.75, then: secs, to, hand: this.act.kind === 'peek' }; this.route = null; }
   bend(o) { Object.assign(this.body.w, { drop: 0, lean: 0.10, side: 0, tw: 0, nk: 0.14, hd: 0.18, hy: 0, hr: 0, sway: 1 }, o); }
   // turn the head to the player, and the rest of it slowly after
   face2(dt, rate = 1.2) { const w = wrap(this.toPlayer() - this.yaw), b = this.body.w; this.yaw += w * (1 - Math.exp(-rate * dt)); b.hy = clamp(wrap(this.toPlayer() - this.yaw), -1.2, 1.2); }
-  stand(q, dur, o = {}) { this.put(q.x, q.z); this.burn = 0; this.act = { kind: 'stand', t: 0, dur, hr: rnd(-0.35, 0.35), low: Math.random() < 0.25, ...o }; this.bend({ hr: this.act.hr, ...(this.act.low ? { drop: 0.62, lean: 0.55, nk: -0.3, hd: -0.2 } : {}) }); this.body.hang(); this.body.land(q.x, q.z, this.yaw); }
+  // the lamp nearest to it goes out first, as long as it is not yours and not the only other one
+  dowse(x, z) { if (this.guest || !this.level) return; const on = this.isles.filter(i => i.on && !i.dying && i !== this.here), n = on.filter(i => i.lamp && Math.hypot(i.x - x, i.z - z) < 4.6).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; if (n && on.length > 1) { this.set(n, false); this.relight(); } }
+  stand(q, dur, o = {}) { if (this.state !== 'cameo') this.dowse(q.x, q.z); this.put(q.x, q.z); this.burn = 0; this.act = { kind: 'stand', t: 0, dur, hr: rnd(-0.35, 0.35), low: Math.random() < 0.25, ...o }; this.bend({ hr: this.act.hr, ...(this.act.low ? { drop: 0.62, lean: 0.55, nk: -0.3, hd: -0.2 } : {}) }); this.body.hang(); this.body.land(q.x, q.z, this.yaw); }
   // Round a door frame: it stands behind the wall, one hand on the frame. The fingers come one after the other, then half of the head
   findGate(max = 9, view = true, face = 0) {      // face: how squarely the wall round it must be turned to you, 0..1
     const p = this.G.player, W = this.world, c = []; for (const g of this.gates) { const d = g.id && W.doors[g.id]; if (d && (d.k < 0.75 || d.hidden)) continue; const m = (g.u0 + g.u1) / 2, X1 = g.axis === 'x', gx = X1 ? m : g.at, gz = X1 ? g.at : m, D = Math.hypot(gx - p.pos.x, gz - p.pos.z); if (D < 3 || D > max || view && this.seen(gx, 1.6, gz) < 0.2) continue; const s = Math.sign((X1 ? p.pos.z : p.pos.x) - g.at) || 1; if (Math.abs((X1 ? p.pos.z : p.pos.x) - g.at) < Math.max(0.7, D * face)) continue;
@@ -353,7 +372,7 @@ export class Dark extends Fear {
     const H = this.had, L = [() => H.place < 3 && this.takePlace(), () => H.touch < 1 && this.touch(), () => H.corner < 3 && (this.lit || !this.hunting) && this.corner()]; if (!sign && Math.random() < 0.5) L.push(L.shift()); for (const f of L) if (f()) return true; return false;
   }
   takePlace() {
-    const S = this.stood, p = this.G.player, W = this.world; if (!S || this.guest || S.i.on && !S.i.dying || Math.hypot(S.x - p.pos.x, S.z - p.pos.z) < 5.2 || Math.hypot(S.x - p.pos.x, S.z - p.pos.z) > 14 || this.glow(S.x, S.z) > 0.09 || this.seen(S.x, 1.5, S.z) > 0) return false; const q = W.standNear(S.x, S.z, 0.5); if (!q) return false;
+    const S = this.stood, p = this.G.player, W = this.world; if (!S || this.guest || S.i.on && !S.i.dying || Math.hypot(S.x - p.pos.x, S.z - p.pos.z) < 5.2 || Math.hypot(S.x - p.pos.x, S.z - p.pos.z) > 14 || this.glow(S.x, S.z) > 0.09 || this.seen(S.x, 1.5, S.z) > 0) return false; const q = W.standNear(S.x, S.z, 0.5); if (!q || Math.max(this.glow(q.x, q.z), this.glow(q.x, q.z, 1.9)) > 0.05) return false;
     this.put(q.x, q.z, wrap(S.yaw + Math.PI)); this.act = { kind: 'place', t: 0, s: 0, un: 0, n: this.had.place, yaw: this.yaw }; this.stood = null; this.burn = 0; this.bend({ drop: S.low ? 0.62 : 0.1, lean: S.low ? 0.5 : 0.06, nk: S.low ? -0.2 : 0.04, hd: 0.04, sway: 0.3 }); this.body.hang(); const d = V(Math.sin(this.yaw), 0, Math.cos(this.yaw)), l = V(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     this.body.reach('L', 1, { at: V(q.x, S.low ? 0.95 : 1.26, q.z).addScaledVector(d, 0.42).addScaledVector(l, 0.2), d: d.clone(), p: l.clone().negate(), curl: [1.1, 1.15, 1.2, 1.25, 0.8] }); this.body.land(q.x, q.z, this.yaw); this.fade = 0; return true;      // one hand held out, closed round a torch that is not there
   }
@@ -362,7 +381,7 @@ export class Dark extends Fear {
     if (A.s > 0.9) B.w.hy = clamp(wrap(this.toPlayer() - this.yaw), -1.35, 1.35); if (A.s > 1.6 && A.n) B.w.hr = 0.45;      // first it only looks round. The next time the head also tips over
     if (A.s > 2.2 && !A.open) { A.open = 1; this.body.arm.L.to = [0.05, 0, 0.05, 0.1, 0.05]; this.snd('dark_breath', { pos: V(this.pos.x, 1.9, this.pos.z), gain: 0.6 }); }      // and the hand opens
     if (this.burn >= 1 || this.glow(this.pos.x, this.pos.z) > 0.16 || this.distance() < 2.2) return void this.withdraw(); if (A.s > 0.3 && A.un > 0.5 || A.t > 16) return void ((this.fade = 1), this.body.hang(), this.away(rnd(2, 4)));
-    if (A.s > 3.4 && this.hunting && !this.lit) { this.act = { kind: 'stand', t: 0, dur: 9, hr: 0.2, low: false, come: true }; this.body.hang(); return; } return { fade: 0, pale: 0.007, give: 0.8 };
+    if (A.s > 3.4 && this.hunting && !this.lit) { this.act = { kind: 'stand', t: 0, dur: 9, hr: 0.2, low: false, come: true }; this.body.hang(); return; } return { fade: this.shy(), pale: 0.006, give: 0.6 };
   }
   // A hand comes round a door frame, feels its way along the wall, finds the switch, and one of the lamps goes out. Never the one you stand under. Hold the torch on the hand and it lets go
   touch() {
@@ -373,24 +392,62 @@ export class Dark extends Fear {
   corner() {
     const p = this.G.player, W = this.world, r = P.roomAt(p.pos.x, p.pos.z), n = this.had.corner; if (!r || ['corridor', 'passage', 'exit', 'toilets'].includes(r.id)) return false;
     if (n === 2) { const c = this.cornerAt; if (!c || c.r !== r.id || this.seen(c.x, 1.6, c.z) > 0.1 || Math.hypot(c.x - p.pos.x, c.z - p.pos.z) < 3) return false; this.act = { kind: 'corner', n, t: 0, s: 0, un: 0 }; this.pos.x = c.x; this.pos.z = c.z; this.fade = 1; return true; }
-    const C = []; for (const [cx, cz] of [[r.x0, r.z0], [r.x1, r.z0], [r.x0, r.z1], [r.x1, r.z1]]) { const sx = Math.sign((r.x0 + r.x1) / 2 - cx), sz = Math.sign((r.z0 + r.z1) / 2 - cz), q = W.standNear(cx + sx * 0.5, cz + sz * 0.5, 1); if (!q) continue; const d = Math.hypot(q.x - p.pos.x, q.z - p.pos.z), g = this.glow(q.x, q.z); if (d < 5 && (d < 3.4 || r.id === 'office') || d > 12 || g > 0.2 || this.seen(q.x, 1.7, q.z) > 0 || this.beam(q.x, 1.5, q.z) > 0 || W.blocked(p.eye.x, p.eye.y, p.eye.z, q.x, 1.8, q.z, 'sight')) continue; C.push({ ...q, g, r: r.id, yaw: Math.atan2(cx - q.x, cz - q.z) }); }
-    if (!C.length) return false; const c = C.sort((a, b) => a.g - b.g)[0]; this.put(c.x, c.z, n ? this.toYou(c.x, c.z) : c.yaw); this.cornerAt = c; this.act = { kind: 'corner', n, t: 0, s: 0, un: 0 }; this.burn = 0; this.bend(n ? { nk: 0.1, hd: 0.3, hr: 0.35, sway: 0 } : { lean: 0.14, nk: 0.5, hd: 0.45, sway: 0.15 }); this.body.hang(); this.body.land(c.x, c.z, this.yaw); this.fade = 0; return true;
+    const C = []; for (const [cx, cz] of [[r.x0, r.z0], [r.x1, r.z0], [r.x0, r.z1], [r.x1, r.z1]]) { const sx = Math.sign((r.x0 + r.x1) / 2 - cx), sz = Math.sign((r.z0 + r.z1) / 2 - cz), q = W.standNear(cx + sx * 0.5, cz + sz * 0.5, 1); if (!q) continue; const d = Math.hypot(q.x - p.pos.x, q.z - p.pos.z), g = this.glow(q.x, q.z); if (d < 5 && (d < 3.4 || r.id === 'office') || d > 12 || g > 0.2 || this.seen(q.x, 1.7, q.z) > 0 || this.beam(q.x, 1.5, q.z) > 0 || W.blocked(p.eye.x, p.eye.y, p.eye.z, q.x, 1.8, q.z, 'sight')) continue; if (g > 0.03 && this.shows(q.x, q.z) > 0.85) continue; C.push({ ...q, g, r: r.id, yaw: Math.atan2(cx - q.x, cz - q.z) }); }
+    if (!C.length) return false; const c = C.sort((a, b) => a.g - b.g)[0]; this.put(c.x, c.z, n ? this.toYou(c.x, c.z) : c.yaw); this.cornerAt = c; this.act = { kind: 'corner', n, t: 0, s: 0, un: 0 }; this.dowse(c.x, c.z); this.burn = 0; this.bend(n ? { nk: 0.1, hd: 0.3, hr: 0.35, sway: 0 } : { lean: 0.14, nk: 0.5, hd: 0.45, sway: 0.15 }); this.body.hang(); this.body.land(c.x, c.z, this.yaw); this.fade = 0; return true;
   }
   cornerStep(A, dt) {
     const v = this.seen(this.pos.x, 1.7, this.pos.z); if (v > 0.2) { A.s += dt; A.un = 0; } else A.un += dt; if (A.s > 0.25 && !A.said) { A.said = 1; if (A.n < 2) this.had.corner++; }
     if (A.n === 2) { if (A.s > 1.1) { this.had.corner++; this.snd('dark_breath', { pos: this.nape(), gain: 1 }); this.stutL = this.stut = 0.5; return void this.away(rnd(5, 8)); } return A.t > 25 ? void this.away(4) : { fade: 1, hard: 1 }; }
-    if (this.distance() < 2.6) return void this.withdraw(rnd(5, 9)); if (A.s > 0.5 && A.un > 0.6 || A.t > 30 && A.un > 0.5) return void ((this.fade = 1), this.away(rnd(5, 9))); if (A.n) this.body.w.hy = clamp(wrap(this.toPlayer() - this.yaw), -1, 1); return { fade: 0, pale: 0.004, give: 0 };
+    if (this.distance() < 2.6) return void this.withdraw(rnd(5, 9)); if (A.s > 0.5 && A.un > 0.6 || A.t > 30 && A.un > 0.5) return void ((this.fade = 1), this.away(rnd(5, 9))); if (A.n) this.body.w.hy = clamp(wrap(this.toPlayer() - this.yaw), -1, 1); return { fade: this.shy(), pale: 0.003, give: 0.6 };
   }
+  // every lamp round here at once, off or on again. They are only switched: which of them is safe does not change
+  all(on, rate) { const A = this.act, p = this.G.player.pos; if (!on) A.all = this.isles.filter(i => i.on && !i.dying && i.lamp && Math.hypot(i.x - p.x, i.z - p.z) < 15); for (const i of A.all || []) if (on ? i.on && !i.dying : true) Object.assign(i.lamp, { goal: on ? this.glowOf(i) : 0, rate, flicker: 0 }); if (!on) this.relight(); else A.all = null; }
   // You have found a light and stopped. It fails three times, and each time somebody stands in front of you, nearer. When it burns there is nobody. After the third time it holds on for ten seconds or so and then flickers out as they all do: that is the time you have
   gutter(i) {
     const p = this.G.player, W = this.world, e = p.eye, D = this.G.settings.calm ? [6.6, 2.7] : [7, 4.5, 2.4]; let L = null; for (const o of [0, 0.2, -0.2, 0.42, -0.42, 0.65, -0.65]) { const w = p.look.yaw + o, at = D.map(d => W.standNear(p.pos.x - Math.sin(w) * d, p.pos.z - Math.cos(w) * d, 0.45)); if (at.every((q, k) => q && Math.abs(Math.hypot(q.x - p.pos.x, q.z - p.pos.z) - D[k]) < 0.6 && !W.blocked(e.x, e.y, e.z, q.x, 1.5, q.z, 'sight'))) { L = at; break; } } if (!L) return false;
-    this.unblink(); this.act = { kind: 'gutter', t: 0, i, L, k: -1, off: false, T: this.G.settings.calm ? [[0.5, 1.3], [3, 4]] : [[0.4, 0.95], [1.9, 2.5], [3.5, 4.35]] }; this.had.gutter++; this.fade = 1; this.burn = 0; this.body.hang(); return true;
+    this.unblink(); this.act = { kind: 'gutter', t: 0, i, L, k: -1, off: false, T: this.G.settings.calm ? [[0.5, 1.3], [3, 4]] : [[0.4, 0.95], [1.9, 2.5], [3.5, 4.35]] }; this.fade = 1; this.burn = 0; this.body.hang(); return true;
   }
+  // a free place d metres in front of the player, as near the middle of the picture as can be had
+  ahead(d) { const p = this.G.player, e = p.eye, W = this.world; for (const o of [0.12, -0.12, 0.3, -0.3, 0.5, -0.5]) for (const k of [1, 0.85, 1.2]) { const w = p.look.yaw + o, q = W.standNear(p.pos.x - Math.sin(w) * d * k, p.pos.z - Math.cos(w) * d * k, 0.4); if (q && Math.hypot(q.x - p.pos.x, q.z - p.pos.z) > 1.8 && !W.blocked(e.x, e.y, e.z, q.x, 1.7, q.z, 'sight')) return q; } return null; }
   gutterStep(A, dt) {
     const k = A.T.findIndex(w => A.t >= w[0] && A.t < w[1]), l = A.i.lamp, at = V(l.x, 2.5, l.z), calm = this.G.settings.calm; if (!A.i.on || A.i.dying) { this.unblink(); return; }
-    if (k >= 0 && k !== A.k) { A.k = k; A.off = true; Object.assign(l, { goal: 0, rate: calm ? 9 : 60, flicker: 0 }); this.snd('panel_off', { pos: at, gain: 0.8 }); const q = A.L[k]; if (this.G.player && Math.hypot(q.x - this.G.player.pos.x, q.z - this.G.player.pos.z) > 1.7) { this.put(q.x, q.z); this.bend(k === A.L.length - 1 ? { drop: 0.16, lean: 0.34, nk: 0.05, hd: -0.12, hr: 0.42, sway: 0 } : { hr: 0.1 * k, sway: 0, nk: 0.2, hd: 0.2 }); this.body.land(q.x, q.z, this.yaw); A.show = true; if (k) this.snd('dark_step', { pos: V(q.x, 0.05, q.z), gain: 0.5 + 0.2 * k }); } else A.show = false; }
-    else if (k < 0 && A.off) { A.off = false; Object.assign(l, { goal: this.glowOf(A.i), rate: calm ? 9 : 45 }); this.snd('panel_on', { pos: at, gain: 0.6 }); if (A.k === A.L.length - 1) { A.i.left = clamp(A.i.left, 6, 13); this.fade = 1; return void this.away(rnd(3, 5)); } }
-    return { fade: A.off && A.show ? 0 : 1, hard: 1, pale: this.palG ?? 0.03, give: 0.5 };
+    if (k >= 0 && k !== A.k) { A.k = k; A.off = true; this.all(false, calm ? 9 : 60); { const n = this.ahead(calm ? [6.6, 2.7][k] : [7, 4.5, 2.4][k]); if (n) A.L[k] = n; } this.snd('panel_off', { pos: at, gain: 0.8 }); const q = A.L[k]; if (this.G.player && Math.hypot(q.x - this.G.player.pos.x, q.z - this.G.player.pos.z) > 1.7) { this.put(q.x, q.z); this.bend(k === A.L.length - 1 ? { drop: 0.16, lean: 0.34, nk: 0.05, hd: -0.12, hr: 0.42, sway: 0 } : { hr: 0.1 * k, sway: 0, nk: 0.2, hd: 0.2 }); this.body.land(q.x, q.z, this.yaw); A.show = true; if (k) this.snd('dark_step', { pos: V(q.x, 0.05, q.z), gain: 0.5 + 0.2 * k }); } else A.show = false; }
+    else if (k < 0 && A.off) { A.off = false; this.all(true, calm ? 9 : 45); this.snd('panel_on', { pos: at, gain: 0.6 }); if (A.k === A.L.length - 1) { A.i.left = clamp(A.i.left, 6, 13); this.fade = 1; return void this.away(rnd(3, 5)); } }
+    return { fade: A.off && A.show ? 0 : 1, hard: 1, pale: 0.0034, give: 0.35 };
+  }
+  // The light drops for a second and a half and somebody is there, two or three metres ahead, at something of its own. Another thing in every hunt: it crosses, it stands with its back to you, it crouches, it bends down to look
+  glimpse() {
+    const p = this.G.player, H = this.had, n = (H.glimpse || 0) % 4, q = this.ahead([2.8, 2.6, 2.7, 2.2][n]); if (!q || Math.hypot(q.x - p.pos.x, q.z - p.pos.z) > 4) return false; H.glimpse = (H.glimpse || 0) + 1; this.unblink(); const t = this.toYou(q.x, q.z), A = this.act = { kind: 'glimpse', t: 0, n, off: true, x: q.x, z: q.z, sx: Math.cos(t), sz: -Math.sin(t), s: Math.random() < 0.5 ? 1 : -1 };
+    this.put(q.x, q.z, n === 0 ? Math.atan2(A.sx * A.s, A.sz * A.s) : n === 1 ? t + Math.PI : t); this.bend([{ lean: 0.24, nk: 0.24, hd: 0.2, sway: 0.4 }, { lean: 0.1, nk: 0.45, hd: 0.4, sway: 0 }, { drop: 0.62, lean: 0.55, nk: -0.3, hd: -0.2, sway: 0 }, { drop: 0.3, lean: 0.5, nk: -0.05, hd: -0.1, hr: 0.5, sway: 0 }][n]); this.body.hang(); this.body.land(q.x, q.z, this.yaw); this.fade = 1; this.burn = 0; this.all(false, this.G.settings.calm ? 9 : 60); this.snd('panel_off', { pos: V(p.pos.x, 2.5, p.pos.z), gain: 0.7 }); return true;
+  }
+  glimpseStep(A, dt) {
+    const p = this.G.player.pos, d = Math.hypot(this.pos.x - p.x, this.pos.z - p.z); if (d < 2.1) { const k = (2.1 - d) / d, x = (this.pos.x - p.x) * k, z = (this.pos.z - p.z) * k, a = this.pos.x + x, b = this.pos.z + z, q = this.world.standNear(a, b, 0.3); if (q && Math.hypot(q.x - a, q.z - b) < 0.15) { this.pos.x = a; this.pos.z = b; A.x += x; A.z += z; } else if (d < 1.5) A.t = 9; }      // you walk on: it stays as far ahead, or it is over
+    if (A.n === 0) { const k = (A.t - 0.85) * 1.1 * A.s, x = A.x + A.sx * k, z = A.z + A.sz * k, q = this.world.standNear(x, z, 0.3); if (q && Math.hypot(q.x - x, q.z - z) < 0.15) { this.pos.x = x; this.pos.z = z; } } else if (A.n === 1 && A.t > 0.8) { this.body.w.hy = 1.25 * A.s; this.body.w.hr = -0.2 * A.s; }
+    if (A.t > 1.7) { A.off = false; this.all(true, this.G.settings.calm ? 9 : 45); this.snd('panel_on', { pos: V(this.G.player.pos.x, 2.5, this.G.player.pos.z), gain: 0.5 }); this.fade = 1; this.steps = 7; return void this.away(rnd(5, 8)); } return { fade: A.t > 0.15 ? 0 : 1, hard: 1, pale: 0.0042, give: 0.35 };
+  }
+  // The light goes, and somebody walks by, close enough to touch, from behind you, going where you are going. It takes no notice of you. Then it stops, and thinks of something
+  pass(i) {
+    const p = this.G.player, W = this.world, e = p.eye, y = p.look.yaw, fx = -Math.sin(y), fz = -Math.cos(y); for (const s of Math.random() < 0.5 ? [1, -1] : [-1, 1]) for (const w of [0.72, 0.9]) { const at = d => ({ x: p.pos.x + fx * d - fz * w * s, z: p.pos.z + fz * d + fx * w * s }), L = [-1.3, 0, 1.6, 3.2, 4.6].map(d => { const a = at(d), q = W.standNear(a.x, a.z, 0.4); return q && Math.hypot(q.x - a.x, q.z - a.z) < 0.3 && a; }); if (L.some(q => !q) || W.blocked(e.x, 1.2, e.z, L[4].x, 1.2, L[4].z, 'solid')) continue;
+      this.unblink(); let far = 4.6; while (far < 11) { const a = at(far + 0.7), q = W.standNear(a.x, a.z, 0.4); if (!q || Math.hypot(q.x - a.x, q.z - a.z) > 0.3 || W.blocked(L[4].x, 1.2, L[4].z, a.x, 1.2, a.z, 'solid')) break; far += 0.7; }
+      this.act = { kind: 'pass', t: 0, i, a: L[0], x: p.pos.x, z: p.pos.z, fx, fz, far, d: -1.3, s, off: true }; this.put(L[0].x, L[0].z, Math.atan2(fx, fz)); this.bend({ lean: 0.2, nk: 0.24, hd: 0.22, sway: 0.4 }); this.body.hang(); this.body.land(L[0].x, L[0].z, this.yaw); this.fade = 1; this.burn = 0; this.all(false, this.G.settings.calm ? 7 : 40); this.snd('panel_off', { pos: V(i.x, 2.5, i.z), gain: 0.8 }); return true; }
+    return false;
+  }
+  passStep(A, dt) {
+    const B = this.body, p = this.G.player.pos, you = (p.x - A.x) * A.fx + (p.z - A.z) * A.fz; if (!A.i.on || A.i.dying) return void this.unblink(); if (A.t > 0.35 && !A.h) { A.h = 1; this.snd('dark_breath', { pos: V(A.a.x, 1.8, A.a.z), gain: 0.9 }); }
+    const to = Math.min(A.far, you - 1.3 + 1.7 * Math.max(0, A.t - 0.6)), v = Math.max(0, Math.min(to - A.d, dt * 3.6)); A.d += v; this.pos.x = A.a.x + A.fx * (A.d + 1.3); this.pos.z = A.a.z + A.fz * (A.d + 1.3);
+    if (A.t > 3.7) { B.w.hy = 1.25 * A.s; B.w.hr = -0.25 * A.s; }      // over its shoulder
+    if (A.t > 4.9 || A.t > 2.6 && this.distance() < 1) { A.off = false; this.all(true, 30); this.snd('panel_on', { pos: V(A.i.x, 2.5, A.i.z), gain: 0.6 }); this.fade = 1; return void this.away(rnd(3, 5)); } return { fade: A.t > 0.4 ? 0 : 1, hard: A.t < 0.45, pale: 0.0052, give: 0.35 };
+  }
+  // The last lamp sinks to a glimmer. From behind, over your shoulder, a hand comes round in front of your face, slowly, as one shuts somebody's eyes; and it stops short of them. Turn, or take a step, and it was never there
+  hand(i) {
+    const p = this.G.player; if (p.moving > 0.15) return false; this.unblink(); this.act = { kind: 'hand', t: 0, i, x: p.pos.x, z: p.pos.z, y: p.look.yaw, s: Math.random() < 0.5 ? 'L' : 'R' }; this.fade = 1; this.burn = 0; this.body.hang(); Object.assign(i.lamp, { goal: 0.05, rate: 1.6, flicker: 0.15 }); this.dim = 1; this.snd('panel_off', { pos: V(i.x, 2.5, i.z), gain: 0.35 }); return true;
+  }
+  handStep(A, dt) {
+    const G = this.G, C = G.camera, p = G.player, m = A.s === 'L' ? -1 : 1, t = A.t, cam = (x, y, z) => C.localToWorld(V(x, y, z)), dir = (x, y, z) => V(x, y, z).transformDirection(C.matrixWorld); if (!A.i.on || A.i.dying) return void this.unblink();
+    if (!A.end && t > 1 && (Math.abs(wrap(p.look.yaw - A.y)) > 0.5 || Math.hypot(p.pos.x - A.x, p.pos.z - A.z) > 0.7 || t > 5)) { A.end = t; this.snd('dark_breath', { pos: this.nape(), gain: 1 }); } if (t < 1) { A.x = p.pos.x; A.z = p.pos.z; A.y = p.look.yaw; }
+    const u = A.end ? 1 - ss(0, 0.5, t - A.end) : 1, e = ss(1.1, 3.4, t) * u; this.over(dt, 0); const c = [0, 1, 2, 3].map(k => lerp(0.15, 0.42, ss(2.6 + k * 0.2, 3.5 + k * 0.2, t)) + 0.02 * Math.sin(t * 7 + k)); this.body.hang();
+    this.body.reach(A.s, 1, { at: cam(m * lerp(0.8, 0.27, e), lerp(-0.30, -0.05, e), lerp(-0.22, -0.33, e)), d: dir(-m * lerp(0.3, 0.95, e), 0.3, -0.35), p: dir(-m * 0.3, -0.05, 0.95), curl: [...c, 0.2], rate: 14, fr: 8, spread: 0.7 }); this.key.set(m * 0.30, 0.26, -0.5, 0.10 * e * Math.sqrt(this.gainUp)); if (!A.b && t > 1.2) { A.b = 1; this.snd('dark_near', { pos: this.nape(), gain: 0.6 }); }
+    if (A.end && t > A.end + 0.6) { Object.assign(A.i.lamp, { goal: this.glowOf(A.i), rate: 3, flicker: 0 }); this.fade = 1; this.body.hang(); return void this.away(rnd(4, 7)); } return { fade: t < 1 ? 1 : 0, hard: 1, pale: 0.002, give: 0 };
   }
   think() {      // what next? Called when it is nowhere
     const M = this.m, lit = this.lit, q = this.loose; if (!q && this.level && Math.random() < 0.3 && (this.lit || M < 0.2)) return this.away(rnd(8, 16)); if (!this.guest && Math.random() < 0.7 && this.ploy()) return;
@@ -406,7 +463,8 @@ export class Dark extends Fear {
     const step = this[A.kind + 'Step']; if (step && A.kind !== 'blink') { const q = step.call(this, A, dt); if (this.act === A && q) { this.fade = q.hard ? q.fade : damp(this.fade, q.fade, q.fade > this.fade ? 14 : 2.4, dt); this.pale = q.pale ?? pale; this.give = q.give ?? 1; } return; }
     if (A.kind === 'away') { if (A.t > A.dur && (this.loose || this.level > 0 && !this.guest)) this.think(); }
     else if (A.kind === 'stand') {
-      fade = 0; this.face2(dt, A.edge ? 1.6 : 0.8); const b = this.beam(this.pos.x, A.low ? 0.9 : 1.75, this.pos.z), d = this.distance(); this.burn = clamp(this.burn + dt * (b > 0.12 ? 0.7 + 2.2 * b : -0.8), 0, 1); if (this.burn > 0.35) { B.w.lean = -0.12; B.w.hr = A.hr + 0.3; }
+      const b = this.beam(this.pos.x, A.low ? 0.9 : 1.75, this.pos.z), d = this.distance(); fade = this.shy(); give = 0.6; this.face2(dt, A.edge ? 1.6 : 0.8); this.burn = clamp(this.burn + dt * (b > 0.12 ? 0.35 + 0.5 * b : -0.15), 0, 1); if (fade > 0.6) A.lost = (A.lost || 0) + dt; else if (A.lost > 0.35) { A.lost = 0; const D = lerp(4.2, 2.6, this.m); if (d > D + 0.6 && !this.lit && this.loose) { const t = this.toPlayer(), k = Math.min(1.1, d - D), q = this.world.standNear(this.pos.x + Math.sin(t) * k, this.pos.z + Math.cos(t) * k, 0.4); if (q && this.hides(q.x, q.z)) { this.put(q.x, q.z); this.fade = 1; } } }      // you look away again, and it is a step nearer
+      if (this.burn > 0.35) { B.w.lean = -0.12; B.w.hr = A.hr + 0.3; }
       if (A.edge && this.here) { const k = ss(12, 1, this.here.left); B.w.lean = 0.1 + 0.3 * k; const s = A.hr > 0 ? 'L' : 'R', t = this.toPlayer(); B.reach(s, k * 0.95, { at: V(this.pos.x + Math.sin(t) * 0.95, 1.12, this.pos.z + Math.cos(t) * 0.95), d: V(Math.sin(t), -0.12, Math.cos(t)), p: V(0, -1, 0), curl: [0.1, 0.05, 0.08, 0.14, 0.05], spread: 1.2, rate: 2 }); if (this.hunting && d > 2.5 && !this.seen(this.pos.x, 1.8, this.pos.z)) { const q = this.world.standNear(p.pos.x - Math.sin(t) * 2.5, p.pos.z - Math.cos(t) * 2.5, 0.8); if (q && this.glow(q.x, q.z) < 0.09) this.go(q.x, q.z, 0.8, dt); } }
       if (A.come && !this.lit) { const D = lerp(5, 1.7, this.m), v = this.seen(this.pos.x, 1.8, this.pos.z); if (d > D && b < 0.1) this.go(p.pos.x, p.pos.z, v ? 0.7 : 2.4, dt); if (d > 14) return this.away(0.5); }
       if (this.burn >= 1) { this.m = Math.max(0, this.m - 0.12); this.snd('dark_whisper', { pos: V(this.pos.x, 1.9, this.pos.z), gain: 0.8 }); return this.guest ? this.leave(rnd(26, 42)) : this.withdraw(); }
@@ -426,27 +484,31 @@ export class Dark extends Fear {
     else if (A.kind === 'over') { fade = 0; give = 0; pale = 0.022; const k = ss(0.72, 0.95, this.m); this.over(dt, k); if (this.lit || !this.loose || this.m < 0.66) { this.over(dt, 0); if ((A.rel = (A.rel || 0) + dt) > 0.4) { B.hang(); this.fade = 1; return this.away(rnd(3, 6)); } } }
     this.fade = A.kind === 'over' ? Math.max(0, this.fade - dt * 5) : damp(this.fade, fade, fade > this.fade ? 14 : 2.4, dt); this.pale = pale; this.give = give;
   }
+  // after the blackout the story holds the camera's gain down (pipe.top, log2). What little can be made out of it here has to stay as little, and not become nothing
+  get gainUp() { return clamp(15 / 2 ** Math.min(4, this.G?.pipe?.top ?? 99), 1, 6); }
+  // bounced light takes a moment to die away. Here the dark has to be there at once
+  relight() { this.later.push([this.age + 0.12, () => { const g = this.G?.pipe?.gi; if (g) g.fresh = Math.max(g.fresh || 0, 24); }]); }
   nape() { const p = this.G.player; return V(p.eye.x + Math.sin(p.yaw) * 0.45, p.eye.y + 0.18, p.eye.z + Math.cos(p.yaw) * 0.45); }
 
   // ---------- how near it is ----------
   measure(dt) {
-    const p = this.G.player, L = this.level || 1; if (this.lit) { this.m = Math.max(0, this.m - dt * 0.34); return; } if (this.inDark < 0.9) return;
+    const p = this.G.player, L = this.level || 1; if (this.lit || CLOSE.includes(this.act.kind)) { this.m = Math.max(0, this.m - dt * 0.34); return; } if (this.inDark < 0.9) return;
     if (this.hunting) { const T = lerp(17, 10, this.pressure) * [1, 1.25, 1.08, 1][L]; let r = 1 / T; if (!p.torchOn) r *= 1.55; if (p.noise > 0.5) r *= 1.12; if (this.light > 0.06) r *= 0.6; if (this.act.kind === 'over' && this.m > 0.9) r *= 0.8; this.m += r * dt; if (this.m >= 1) { this.m = 1; this.catch(); } }
     else { const cap = [0, 0.3, 0.42, 0.5][this.level]; this.m = this.m > cap ? this.m - dt * 0.1 : Math.min(cap, this.m + dt / 30); }
   }
   // the torch: weaker from stage to stage, and it stutters when it is near
   torch(dt) {
-    const p = this.G.player, calm = this.G.settings.calm; if (this.black) { p.interference = this.dim = 1; return; } if (this.stut > 0) this.stut -= dt; else if ((this.hunting || this.level) && p.torchOn && (this.nextStut -= dt * (0.6 + 1.6 * this.m)) < 0) { this.stutL = this.stut = rnd(0.35, 0.6 + 0.5 * this.level * 0.5); this.nextStut = rnd(9, 18); if (this.hunting && !this.lit && this.act.kind === 'away' && Math.random() < 0.6) this.jump = true; }
+    const p = this.G.player, calm = this.G.settings.calm; if (this.black) { p.interference = this.dim = 1; return; } if (this.act.kind === 'hand') { this.dim = damp(this.dim, 0.93, 3, dt); p.interference = this.dim; return; } if (this.stut > 0) this.stut -= dt; else if ((this.hunting || this.level) && p.torchOn && (this.nextStut -= dt * (0.6 + 1.6 * this.m)) < 0) { this.stutL = this.stut = rnd(0.35, 0.6 + 0.5 * this.level * 0.5); this.nextStut = rnd(9, 18); if (this.hunting && !this.lit && this.act.kind === 'away' && Math.random() < 0.6) this.jump = true; }
     const base = WEAK[this.level] + 0.14 * this.m; let k = 0; if (this.stut > 0) { const a = this.stutL - this.stut; k = calm ? 0.75 * Math.sin(Math.PI * a / this.stutL) : Math.sin(a * 53) * Math.sin(a * 21 + 1) > -0.25 ? 0.97 : 0.4; }
     this.dim = this.stut > 0 && !calm ? k : damp(this.dim, k, 12, dt); p.interference = clamp(Math.max(base, this.dim)); if (this.jump && this.stut <= 0.08) { this.jump = false; const s = this.spot(5.2, 7.5, 0.08, 0.4); if (s) { this.stand(s, 3); this.fade = 0; this.burn = 0.3; this.snd('dark_near', { pos: V(s.x, 1.8, s.z), gain: 0.9 }); } }
   }
   picture(dt) {
     const G = this.G, m = this.m, fx = G.fx, a = G.audio; if (this.guest) a.set('dark_close', this.out ? 0.7 * ss(0.4, 0.95, m) : 0); else if (this.state !== 'grab') { const on = m > 0.02 || this.hunting; if (on || this.used) { this.used = on; fx.dread = Math.max(0.1 * (this.hunting ? 1 : 0), ss(0.25, 1, m)); fx.breath = ss(0.4, 0.95, m); fx.fade = 0.62 * ss(0.7, 1, m) ** 1.5; a.set('heart', ss(0.35, 1, m) * 0.9); a.set('dark_close', ss(0.35, 0.95, m)); a.set('o_fear', this.hunting ? 0.12 + 0.6 * ss(0.2, 0.9, m) : 0.4 * m); if (!on) this.quiet(); } }
     // what is heard of it: bare feet that stop when yours do, then breath at the neck
-    if (this.lit || !this.level && !this.hunting || this.guest && !this.out || this.state === 'grab') return; this.steps -= dt * (0.5 + 0.8 * G.player.moving); if (m > 0.18 && this.steps < 0 && this.act.kind !== 'stand' && G.player.moving > 0.2) { this.steps = 0.75; const d = lerp(5, 1.1, m), y = G.player.yaw; this.snd('dark_step', { pos: V(G.player.pos.x + Math.sin(y) * d, 0.05, G.player.pos.z + Math.cos(y) * d), gain: 0.5 + 0.4 * m }); }
+    if (this.lit || !this.level && !this.hunting || this.guest && !this.out || this.state === 'grab') return; this.steps -= dt * (0.5 + 0.8 * G.player.moving); if (m > 0.18 && this.steps < 0 && this.act.kind !== 'stand' && G.player.moving > 0.2) { this.steps = 0.75; if (++this.stepN > 4) { this.stepN = 0; this.steps = rnd(6, 9); } const d = lerp(5, 1.1, m), y = G.player.yaw; this.snd('dark_step', { pos: V(G.player.pos.x + Math.sin(y) * d, 0.05, G.player.pos.z + Math.cos(y) * d), gain: 0.5 + 0.4 * m }); }
     // It breathes while you walk. Stop, and it takes one step more than you did, and then there is nothing at all; and then, if you go on standing there, the other ear
-    const go = G.player.moving > 0.25; if (go) { this.mvT += dt; this.stT = 0; this.hold = 0; } else { if (this.stT === 0 && this.mvT > 1.4 && m > 0.16) { const y = G.player.yaw, d = lerp(4, 1, m); this.hold = 2.8; this.side = -(this.side || 1); this.later.push([this.age + 0.42, () => this.snd('dark_step', { pos: V(G.player.pos.x + Math.sin(y) * d, 0.05, G.player.pos.z + Math.cos(y) * d), gain: 0.95 })]); } this.stT += dt; this.mvT = 0; }
-    this.br = (this.br || 0) - dt; if (this.hold > 0) { if ((this.hold -= dt) <= 0 && m > 0.2) { const y = G.player.yaw + 0.9 * this.side; this.br = 3; this.snd('dark_breath', { pos: V(G.player.eye.x + Math.sin(y) * 0.28, G.player.eye.y + 0.1, G.player.eye.z + Math.cos(y) * 0.28), gain: 0.95 }); } }
+    const go = G.player.moving > 0.25; if (go) { this.mvT += dt; this.stT = 0; this.pauseT = 0; } else { if (this.stT === 0 && this.mvT > 1.4 && m > 0.16) { const y = G.player.yaw, d = lerp(4, 1, m); this.pauseT = 2.8; this.side = -(this.side || 1); this.later.push([this.age + 0.42, () => this.snd('dark_step', { pos: V(G.player.pos.x + Math.sin(y) * d, 0.05, G.player.pos.z + Math.cos(y) * d), gain: 0.95 })]); } this.stT += dt; this.mvT = 0; }
+    this.br = (this.br || 0) - dt; if (this.pauseT > 0) { if ((this.pauseT -= dt) <= 0 && m > 0.2) { const y = G.player.yaw + 0.9 * this.side; this.br = 3; this.snd('dark_breath', { pos: V(G.player.eye.x + Math.sin(y) * 0.28, G.player.eye.y + 0.1, G.player.eye.z + Math.cos(y) * 0.28), gain: 0.95 }); } }
     else if (m > (go ? 0.3 : 0.5) && this.br < 0) { this.br = lerp(3.4, 2, m); this.snd('dark_breath', { pos: this.nape(), gain: 0.3 + 0.7 * ss(0.4, 1, m) }); } if (m > 0.62 && !this.said.w) { this.said.w = 1; this.snd('dark_whisper', { pos: this.nape(), gain: 0.7 }); } if (m < 0.2) this.said.w = 0;
   }
   quiet() { const { G } = this; if (!G?.fx) return; for (const k of FX) G.fx[k] = 0; for (const n of LOOPS) G.audio.set(n, 0); this.used = false; }
@@ -454,7 +516,7 @@ export class Dark extends Fear {
   cast(dt) {
     const s = this.shade, i = this.here, A = this.act, on = A.kind === 'stand' && A.edge && this.lit && i && this.fade < 0.5 && this.level > 1, p = this.G.player.pos; s.k = damp(s.k || 0, on ? 1 : 0, on ? 1 : 6, dt); s.mesh.visible = s.k > 0.02; if (!s.mesh.visible) return; s.u.uK.value = s.k; if (!on) return; const a = this.toPlayer(), d = this.distance(), L = lerp(0.42, 1, ss(16, 0.5, i.left)) * (d - 0.1); s.mesh.position.set(this.pos.x + Math.sin(a) * 0.1, 0.006, this.pos.z + Math.cos(a) * 0.1); s.mesh.rotation.y = a; s.mesh.scale.set(0.62 + 0.16 * L, 1, Math.max(0.3, L));
   }
-  show() { const B = this.body; const near = this.state === 'grab' || this.act.kind === 'scare'; B.cmat.color.setScalar(near ? 0.22 : 1); B.look({ uSkin: near ? 1 : 0, uLit: this.state !== 'grab' ? 5 : this.K?.v === 2 ? 1 : 1.7, uFade: this.fade, uPale: this.pale * (this.palK ?? 1), uGive: this.give ?? 1, uT: this.age }); }
+  show() { const B = this.body; const near = this.state === 'grab' || this.act.kind === 'scare' || this.act.kind === 'hand'; if (!near) this.key.w = 0; B.cmat.color.setScalar(near ? 0.22 : 1); B.look({ uSkin: near ? 1 : 0, uLit: 1.5, uFade: this.fade, uPale: this.pale * (this.palK ?? 1) * (this.state === 'grab' ? 1 : this.gainUp), uGive: this.give ?? 1, uT: this.age, uKey: this.key }); }
 
   // ---------- signs, and a visit to somebody else's night ----------
   // A lamp somewhere ahead goes out, and what stands under it can be made out until it comes back on.
@@ -462,7 +524,7 @@ export class Dark extends Fear {
     const p = this.G.player, W = this.world, c = []; for (const l of W.lamps) { if (l.goal < 0.2 || l.k < 0.2 || l.flicker > 0.5) continue; const d = Math.hypot(l.x - p.pos.x, l.z - p.pos.z); if (d < a || d > b || this.seen(l.x, 1.8, l.z) < 0.35) continue; const q = W.standNear(l.x, l.z, 0.7); if (q && !W.blocked(p.eye.x, p.eye.y, p.eye.z, q.x, 1.7, q.z, 'sight')) c.push({ l, q, d }); } if (!c.length) return false;
     const { l, q } = c.sort((x, y) => x.d - y.d)[Math.floor(Math.random() * Math.min(2, c.length))]; this.act = { kind: 'blink', t: 0, l, o: { goal: l.goal, rate: l.rate, flicker: l.flicker, dead: l.dead }, st: 0 }; l.dead = true; l.flicker = 0.95; this.put(q.x, q.z); this.bend({ hr: rnd(-0.3, 0.3) }); this.body.hang(); this.body.land(q.x, q.z, this.yaw); this.fade = 1; return true;
   }
-  unblink() { const A = this.act; if (A?.kind === 'gutter') { if (A.i.on) Object.assign(A.i.lamp, { goal: this.glowOf(A.i), flicker: 0 }); this.fade = 1; this.act = { kind: 'away', t: 0, dur: 4 }; } if (A?.kind === 'blink') { Object.assign(A.l, A.o); this.fade = 1; this.act = { kind: 'away', t: 0, dur: 6 }; } }      // it may be broken off at any moment: the lamp comes back all the same
+  unblink() { const A = this.act; if (CLOSE.includes(A?.kind)) { if (A.all) this.all(true, 20); if (A.i?.on) Object.assign(A.i.lamp, { goal: this.glowOf(A.i), flicker: 0 }); this.fade = 1; this.act = { kind: 'away', t: 0, dur: 4 }; } if (A?.kind === 'blink') { Object.assign(A.l, A.o); this.fade = 1; this.act = { kind: 'away', t: 0, dur: 6 }; } }      // it may be broken off at any moment: the lamp comes back all the same
   blinkStep(A) {
     const l = A.l; if (A.st === 0 && A.t > 0.7) { A.st = 1; l.flicker = 0; l.goal = 0; l.rate = 40; this.snd('panel_die', { pos: V(l.x, 2.5, l.z), gain: 1 }); } if (A.st === 1 && A.t > 2.9) { A.st = 2; Object.assign(l, A.o, { rate: 14 }); this.snd('panel_on', { pos: V(l.x, 2.5, l.z), gain: 0.8 }); }
     this.pale = 0.0065; this.give = 1; this.fade = A.st === 1 ? 1 - ss(0.95, 1.5, A.t) : A.st === 2 ? ss(3.0, 3.3, A.t) : 1; if (A.t > 1.6) this.body.w.hy = clamp(wrap(this.toPlayer() - this.yaw), -1, 1); if (A.t > 3.5) { Object.assign(l, A.o); this.fade = 1; this.away(rnd(8, 16)); }
@@ -480,7 +542,7 @@ export class Dark extends Fear {
 
   // ---------- the last corridor ----------
   // Light does not hold it off here. With a torch or under a lamp it comes on, and it does not give way. In the dark a hand is laid on your shoulder, and it walks you through.
-  // The corridor is sixteen metres long, but nobody can see that: while it is black the player is set back by two lamps' length again and again, until they have walked WALK metres.
+  // The corridor is sixteen metres long and has to last for WALK metres of theirs: in the black each step takes them less far than it should, and once, only once, they are set back by two lamps' length.
   face() {
     if (this.guest) this.reset(); this.unblink(); super.face(); this.clear(); for (const i of this.isles) if (i.on && i.lamp?.zone !== 'lobby' && i.lamp?.zone !== 'corrL') this.set(i, false, true); this.exits = this.world.lamps.filter(l => l.zone === 'exit').sort((a, b) => a.x - b.x); this.F = { t: 0, black: false, x: this.G?.player.pos.x ?? 25, dark: 0, still: 0, scare: 0, beat: 0, half: 0, thru: 0, sides: 0 }; this.lightsOn(); if (this.level < 3) this.stage(3, true); this.lit = true;
   }
@@ -492,12 +554,12 @@ export class Dark extends Fear {
       this.m = Math.max(0, this.m - dt * 0.3); this.faced = Math.max(0, this.faced - dt * 0.04); this.lamps(dt); this.lit = true; F.x = p.pos.x; F.black = false; F.dark = 0; F.out = (F.out || 0) + dt; if (F.out > 1.2 && F.t > 0) this.lightsOn(); this.others.group.visible = false; this.fade = 1; B.hang(); this.act = { kind: 'none', t: 0 }; return; }
     F.out = 0; if (F.scare > 0) return this.scare(dt);
     if (!p.torchOn) {
-      if (!F.black) { F.black = true; F.dark = 0; for (const l of E) { l.goal = 0; l.rate = 45; l.flicker = 0; } for (const i of this.isles) if (i.on) this.set(i, false, true); this.snd('o_gone', { gain: 0.8 }); G.audio.hush(1.6); }
-      F.dark += dt; let dx = p.pos.x - F.x; if (Math.abs(dx) > 1) dx = 0; const back = dx * WADE; p.pos.x -= back; G.camera.position.x -= back; p.eye.x -= back; dx -= back; const v = dx / Math.max(dt, 1e-3);
-      if (v > 0.25) { this.faced = Math.min(1, this.faced + Math.min(dx, 1.5 * dt) / WALK); F.still = 0; } else F.still += dt;
-      const run = v > 1.75; if (run) { F.ran = (F.ran || 0) + dt; F.hot = 2.2; if (F.ran > 0.5 && !F.warn) { F.warn = 1; this.snd('dark_near', { pos: this.nape(), gain: 0.9 }); this.snd('dark_breath', { pos: this.nape(), gain: 1 }); } } else { F.hot = Math.max(0, (F.hot || 0) - dt); if (!F.hot) F.warn = 0; } this.m = clamp(this.m + dt * (run ? 0.3 : F.still > 2.5 ? 0.11 : F.hot ? 0 : -0.07)); if (F.ran > 4.2) this.m = 1;      // it will not be run from: a slip is forgiven, not a flight
+      if (!F.black) { this.relight(); F.black = true; F.dark = 0; for (const l of E) { l.goal = 0; l.rate = 45; l.flicker = 0; } for (const i of this.isles) if (i.on) this.set(i, false, true); this.snd('o_gone', { gain: 0.8 }); G.audio.hush(1.6); }
+      F.dark += dt; let dx = p.pos.x - F.x; if (Math.abs(dx) > 1) dx = 0; const back = dx > 0 ? dx * (1 - clamp((39.2 - F.x + (F.back ? 0 : 2 * PITCH)) / Math.max(1, (1 - this.faced) * WALK), 0.12, 0.75)) : 0, raw = dx; p.pos.x -= back; G.camera.position.x -= back; p.eye.x -= back; const v = raw / Math.max(dt, 1e-3);
+      if (v > 0.25) { this.faced = Math.min(1, this.faced + Math.min(raw, 2.1 * dt) / WALK); F.still = 0; } else F.still += dt;
+      const run = v > 2.5; if (run) { F.ran = (F.ran || 0) + dt; F.hot = 2.2; if (F.ran > 0.5 && !F.warn) { F.warn = 1; this.snd('dark_near', { pos: this.nape(), gain: 0.9 }); this.snd('dark_breath', { pos: this.nape(), gain: 1 }); } } else { F.hot = Math.max(0, (F.hot || 0) - dt); if (!F.hot) F.warn = 0; } this.m = clamp(this.m + dt * (run ? 0.3 : F.still > 2.5 ? 0.11 : F.hot ? 0 : -0.07)); if (F.ran > 4.2) this.m = 1;      // it will not be run from: a slip is forgiven, not a flight
        if (this.m >= 1) return this.catch();
-      if (p.pos.x > 35.8 && this.faced < 1) { const s = 2 * PITCH; p.pos.x -= s; G.camera.position.x -= s; p.eye.x -= s; this.pos.x -= s; for (const f of [B.foot.L, B.foot.R, B.last]) f.x -= s; } G.camera.updateMatrixWorld(true);
+      if (p.pos.x > 35.6 && !F.back && this.faced < 0.85) { F.back = 1; const s = 2 * PITCH; p.pos.x -= s; G.camera.position.x -= s; p.eye.x -= s; this.pos.x -= s; for (const f of [B.foot.L, B.foot.R, B.last]) f.x -= s; } G.camera.updateMatrixWorld(true);
       this.walk(dt);
     } else {
       if (F.dark > 1.5 && this.faced > 0.015) { F.scare = 1.7; F.black = false; F.dark = 0; F.thru++; this.snd('dark_near', { pos: p.eye, gain: 1.2 }); this.snd('o_sting_small', { gain: 0.7 }); return this.scare(dt); }
@@ -510,7 +572,7 @@ export class Dark extends Fear {
         const g = ss(0.55, 0.95, this.m), dir = V(Math.sin(this.yaw), 0, Math.cos(this.yaw)); for (const s of ['L', 'R']) { const m = s === 'L' ? 1 : -1, r = V(dir.z, 0, -dir.x); B.reach(s, g, { at: V(this.pos.x, lerp(1.0, 1.34, g), this.pos.z).addScaledVector(dir, 0.72).addScaledVector(r, m * 0.24), d: dir.clone().addScaledVector(Y, 0.1), p: V(0, -1, 0).addScaledVector(r, -m * 0.6), curl: [0.15, 0.1, 0.14, 0.2, 0.1], spread: 1.4, rate: 3 }); } B.w.lean = 0.16 + 0.3 * g;
         if (this.m >= 1) return this.catch();
       }
-      this.fade = damp(this.fade, fade, 2.2, dt); this.pale = 0.005; this.give = 0; const T = this.age; p.interference = clamp(0.35 + 0.35 * this.m + (G.settings.calm ? 0 : 0.5 * (Math.sin(T * 47) * Math.sin(T * 5.1) > 0.72 ? 1 : 0)));
+      this.fade = damp(this.fade, fade, 2.2, dt); this.pale = 0.005; this.give = 0.8; const T = this.age; p.interference = clamp(0.35 + 0.35 * this.m + (G.settings.calm ? 0 : 0.5 * (Math.sin(T * 47) * Math.sin(T * 5.1) > 0.72 ? 1 : 0)));
     } F.x = p.pos.x;
   }
   // through the black, with company
@@ -518,16 +580,17 @@ export class Dark extends Fear {
     const { G, F } = this, p = G.player, f = this.faced, O = this.others, B = this.body, U = O.u, held = ss(0.10, 0.14, f) * (1 - ss(0.90, 0.93, f)); if (this.act.kind !== 'walk') { this.act = { kind: 'walk', t: 0 }; this.fade = 1; B.hang(); } F.beat -= dt;
     if (held > 0.01) { this.over(dt, held, true); this.fade = 1 - ss(0, 0.5, held); this.pale = 0.0075 + 0.004 * ss(0.3, 1, this.m); this.give = 0; if (!F.hand) { F.hand = 1; this.snd('dark_near', { pos: this.nape(), gain: 0.5 }); } if (this.m > 0.3) for (let i = 0; i < 4; i++) B.arm.L.to[i] = 0.45 + 0.5 * this.m; } else { this.fade = Math.min(1, this.fade + dt * 1.5); if (f < 0.1) F.hand = 0; }
     // the others, along both walls
-    const n = ss(0.32, 0.42, f) * (1 - ss(0.86, 0.92, f)); O.group.visible = n > 0.01; U.uPale.value = 0.0062 * n; U.uFade.value = 1 - n; U.uGive.value = 0; U.uTurn.value = ss(0.46, 0.6, f);
+    const n = ss(0.32, 0.42, f) * (1 - ss(0.86, 0.92, f)); O.group.visible = n > 0.01; U.uPale.value = 0.0062 * n * this.gainUp * 0.55; U.uFade.value = 1 - n; U.uGive.value = 0; U.uTurn.value = ss(0.46, 0.6, f);
     // steps: first in time with yours, a little late, then more of them than there should be
-    const half = Math.floor(p.phase / Math.PI); if (half !== F.half) { F.half = half; if (f > 0.05 && f < 0.9 && p.moving > 0.2) { const c = f < 0.3 ? 1 : f < 0.5 ? 2 : 4; for (let i = 0; i < c; i++) this.later.push([this.age + 0.16 + i * 0.09 + rnd(0, 0.05), () => this.snd('dark_step', { pos: V(p.pos.x - 0.9 - i * 1.3 + (i === 3 ? 5 : 0), 0.05, 16.1 + (i ? (i % 2 ? 0.6 : -0.6) : 0.2)), gain: 0.6 - i * 0.08 })]); } }
-    if (F.beat < 0 && f > 0.08 && f < 0.9) { F.sides++; F.beat = f < 0.35 ? rnd(4, 6) : rnd(1.8, 3.2); if (f < 0.35 || F.sides % 3 === 0) this.snd('dark_breath', { pos: V(p.eye.x - 0.3, p.eye.y + 0.25, p.eye.z + 0.3), gain: 0.5 }); else this.snd('dark_whisper', { pos: V(p.eye.x + rnd(0, 1.6), 1.9, F.sides % 2 ? 15.5 : 16.7), gain: rnd(0.35, 0.6) }); }
+    const half = Math.floor(p.phase / Math.PI); if (half !== F.half) { F.half = half; if (f > 0.05 && f < 0.6 && p.moving > 0.2) { const c = f < 0.3 ? 1 : 2; for (let i = 0; i < c; i++) this.later.push([this.age + 0.16 + i * 0.09 + rnd(0, 0.05), () => this.snd('dark_step', { pos: V(p.pos.x - 0.9 - i * 1.3 + (i === 3 ? 5 : 0), 0.05, 16.1 + (i ? (i % 2 ? 0.6 : -0.6) : 0.2)), gain: 0.6 - i * 0.08 })]); } }
+    if (f > 0.6 && !F.stop) { F.stop = 1; F.beat = 7; this.later.length = 0; G.audio.hush(3); }      // all of them stop at the same moment. Only you are still walking
+    if (F.beat < 0 && f > 0.08 && f < 0.9) { F.sides++; F.beat = f < 0.35 ? rnd(4, 6) : rnd(3.4, 5); if (f < 0.35 || F.sides % 3 === 0) this.snd('dark_breath', { pos: V(p.eye.x - 0.3, p.eye.y + 0.25, p.eye.z + 0.3), gain: 0.5 }); else this.snd('dark_whisper', { pos: V(p.eye.x + rnd(0, 1.6), 1.9, F.sides % 2 ? 15.5 : 16.7), gain: rnd(0.35, 0.6) }); }
     if (f > 0.9 && !F.hush) { F.hush = 1; G.audio.hush(4.5); }
   }
   // the torch, switched on in there
   scare(dt) {
-    const { G, F } = this, p = G.player, B = this.body, was = F.scare; F.scare -= dt; const T = 1.7 - F.scare; p.interference = T < 0.42 ? 0.3 : 1; F.x = p.pos.x;
-    if (this.act.kind !== 'scare') { this.act = { kind: 'scare', t: 0 }; const y = p.look.yaw, d = 0.74; this.put(p.pos.x - Math.sin(y) * d, clamp(p.pos.z - Math.cos(y) * d, 15.45, 16.75)); this.loom(1); B.land(this.pos.x, this.pos.z, this.yaw); this.others.group.visible = true; const U = this.others.u; U.uFade.value = 0; U.uGive.value = 0; U.uTurn.value = 1; U.uPale.value = 0.004; G.fx.shake = G.settings.calm ? 0 : 0.3; p.kick(0.03, 0.02, 0.02); }
+    const { G, F } = this, p = G.player, B = this.body, was = F.scare; F.scare -= dt; const T = 1.7 - F.scare; p.interference = T < 0.42 ? 0.86 : 1; this.key.set(0.12, -0.42, -0.30, T < 0.42 ? 0.16 * Math.sqrt(this.gainUp) : 0); F.x = p.pos.x;
+    if (this.act.kind !== 'scare') { this.act = { kind: 'scare', t: 0 }; const y = p.look.yaw, d = 0.74; this.put(p.pos.x - Math.sin(y) * d, clamp(p.pos.z - Math.cos(y) * d, 15.45, 16.75)); this.loom(1); B.land(this.pos.x, this.pos.z, this.yaw); this.others.group.visible = true; const U = this.others.u; U.uFade.value = 0; U.uGive.value = 0; U.uTurn.value = 1; U.uPale.value = 0.007 * this.gainUp; G.fx.shake = G.settings.calm ? 0 : 0.3; p.kick(0.03, 0.02, 0.02); }
     this.fade = T < 0.42 ? 0 : 1; this.give = 0; this.pale = 0.006; if (T >= 0.42) { this.others.group.visible = false; G.fx.shake = 0; if (p.torchOn) { p.torchOn = false; this.snd('torch_click', { gain: 0.3, rate: 0.7 }); this.m += 0.5; this.faced = Math.max(0.02, this.faced - 0.18); if (this.m >= 1) { F.scare = 0; return this.catch(); } } } if (F.scare <= 0 && was > 0) { F.scare = 0; F.black = true; F.dark = 0; for (const l of this.exits) l.goal = 0; }
   }
   // bent down to somebody who is a good deal smaller
@@ -539,33 +602,38 @@ export class Dark extends Fear {
 
   // ---------- caught ----------
   // Everything goes out. Then one last glow from the torch, and it has bent down to look at you; and the fingers close over the glass one after the other, as one closes the eyes of the dead.
-  catch() { if (this.guest) return this.given(); const s = this.state; super.catch(); if (this.state === 'grab' && s !== 'grab') this.grabStart(); }
+  catch() { if (this.guest) return this.given(); const s = this.state; super.catch(); if (this.state === 'grab' && s !== 'grab') { AGAIN = this.had; this.grabStart(); } }
   grabStart() {
     const { G, world: W } = this, p = G.player, y = p.look.yaw, free = a => { const x = p.pos.x - Math.sin(a) * 0.72, z = p.pos.z - Math.cos(a) * 0.72; return !W.blocked(p.pos.x, 1.3, p.pos.z, x - Math.sin(a) * 0.2, 1.3, z - Math.cos(a) * 0.2, 'solid') && { a, x, z }; }; let q = null; for (const o of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) if ((q = free(y + o))) break; q ||= { a: y, x: p.pos.x - Math.sin(y) * 0.6, z: p.pos.z - Math.cos(y) * 0.6 };
-    this.K = { v: (this.how ?? CAUGHT++) % 3, t: 0, y0: G.camera.rotation.y, x0: G.camera.rotation.x, a: q.a }; for (const l of W.lamps) if (l.k > 0.02 && Math.hypot(l.x - p.pos.x, l.z - p.pos.z) < 14) { this.own(l); Object.assign(l, { goal: 0, rate: 30, flicker: 0 }); } for (const i of this.isles) if (i.spot) this.set(i, false, true);
-    this.put(q.x, q.z, wrap(q.a)); this.loom(0); this.body.hang(); this.body.land(q.x, q.z, this.yaw); this.fade = 1; this.others.group.visible = false; this.shade.mesh.visible = false; this.snd('o_gone', { gain: 1 }); G.audio.hush(1.9); G.audio.set('heart', 0); this.said.g = 0;
+    this.K = { v: (this.how ?? CAUGHT++) % 3, t: 0, hx: 0, y0: G.camera.rotation.y, x0: G.camera.rotation.x, a: q.a }; this.fogged ||= { moon: W.amb.moon, hemi: W.amb.hemi, env: W.amb.env }; W.setAmbient({ moon: 0, hemi: 0, env: 0 }); for (const l of W.lamps) if (l.k > 0.02 || l.goal > 0) { this.own(l); Object.assign(l, { goal: 0, rate: 30, flicker: 0 }); } for (const i of this.isles) if (i.spot) this.set(i, false, true);
+    this.put(q.x, q.z, wrap(q.a)); this.loom(0); this.body.hang(); this.body.land(q.x, q.z, this.yaw); this.fade = 1; this.relight(); this.others.group.visible = false; this.shade.mesh.visible = false; this.snd('o_gone', { gain: 1 }); G.audio.hush(1.9); G.audio.set('heart', 0); this.said.g = 0;
   }
-  // Three ways. 0: it bends down to look, and closes its hands over the glass. 1: your torch is taken from you, held under its own face, and shut in its fist. 2: you never turn round: the corridor ahead, empty, for one moment; and then from both sides the fingers
+  // Every wall is gone: there is only what is next to the lens, and it is wet. Three ways. 0: somebody's jaw, beside your own, looking where you look; then the fingers. 1: your torch is taken out of your hand and shut in a fist, and the last of it shows a chin. 2: the corridor ahead, empty, for one moment; and then from both sides the fingers
   grab(dt) {
-    const { G, K, body: B } = this, t = K.t += dt, C = G.camera, fx = G.fx, v = K.v, e = v === 2 ? 0 : ss(0.22, 0.75, t), up = ss(0.3, 1.5, t); G.player.interference = 1; this.give = 0; this.pale = 0.004;
-    C.rotation.y = K.y0 + wrap(K.a - K.y0) * e; C.rotation.x = v === 2 ? lerp(K.x0, 0.05, ss(0.2, 0.9, t)) : lerp(K.x0, 0.30, e); C.rotation.z += (v === 1 ? -0.07 : 0.05) * up; C.position.y += 0.10 * up; C.updateMatrixWorld(true); this.fade = t < 0.3 ? 1 : 1 - ss(0.3, 0.55, t);
-    const cam = (x, y, z) => C.localToWorld(V(x, y, z)), dir = (x, y, z) => V(x, y, z).transformDirection(C.matrixWorld), S = ['L', 'R'], L = G.beams.claim('darkG'), shine = (from, to, k, o) => { if (L) { L.aim(from, to, { color: 0xffe2bd, distance: 4, decay: 1.6, penumbra: 1, ...o }); L.level = L.goal = k * (G.settings.calm || t > 0.8 ? 1 : 0.7 + 0.3 * Math.sin(t * 60)); } };
-    if (v === 2) { // hands from behind, on both sides of the lens
-      this.over(dt, 0); this.give = 0; const g = ss(0.62, 1.3, t); for (const s of S) { const m = s === 'L' ? -1 : 1, c = [0, 1, 2, 3].map(i => lerp(0.12, 0.7, ss(1.0 + i * 0.08, 1.25 + i * 0.08, t))); B.reach(s, 1, { at: cam(m * lerp(0.62, 0.25, g), lerp(-0.16, -0.02, g) + 0.03 * m, lerp(-0.2, -0.30, g)), d: dir(-m * lerp(0.25, 1, g), 0.28, -0.5), p: dir(-m * 0.3, -0.1, 0.9), curl: [...c, 0.15], rate: 14, fr: 16, spread: 1.2 - 0.8 * g }); }
-      shine(cam(0.1, -0.42, 0.06), cam(0, 0.05, -1.2), ss(0.3, 0.5, t) * (1 - ss(1.36, 1.56, t)), { angle: 0.95, power: 3, distance: 9 });
+    const { G, K, body: B } = this, t = K.t += dt, C = G.camera, fx = G.fx, v = K.v, up = ss(0.3, 1.5, t), key = this.key; G.player.interference = 1; this.give = 0; this.pale = 0.0006;
+    C.rotation.y = K.y0; C.rotation.x = lerp(K.x0, v === 1 ? 0.12 : 0.04, ss(0.2, 0.9, t)); C.rotation.z += [0.07, -0.05, 0.03][v] * up; C.updateMatrixWorld(true); this.fade = t < 0.3 ? 1 : 1 - ss(0.3, 0.45, t); const W = this.world; if (!W.lampOwner) W.lampOwner = 'dark'; W.lampLight.intensity = 0; W.tvLight.intensity = 0;      // nor the sign over the door
+    const cam = (x, y, z) => C.localToWorld(V(x, y, z)), dir = (x, y, z) => V(x, y, z).transformDirection(C.matrixWorld), S = ['L', 'R'], close = (a, d, k) => [0, 1, 2, 3].map(i => lerp(0.1, 0.72, ss(a + i * d, a + i * d + 0.24, t)) * k);
+    // the head is put where the picture wants it, and the rest of the body follows underneath, in the black
+    const headAt = (w, yaw) => { this.yaw = yaw; const h = B.p.head, c = Math.cos(yaw), n = Math.sin(yaw); this.pos.x = w.x - c * h.x - n * h.z; this.pos.z = w.z + n * h.x - c * h.z; this.pos.y = w.y - h.y; }, yawOf = d => Math.atan2(d.x, d.z), out = 1 - ss(1.38, 1.56, t);
+    if (v === 0) {
+      const e = ss(0.35, 0.95, t); this.bend({ lean: 0.3, nk: 0.05, hd: -0.12, hr: 0.1, sway: 0.2 }); headAt(cam(lerp(-0.62, -0.31, e), -0.05, -0.40), yawOf(dir(0.86, 0, -0.35))); key.set(-0.02, -0.34, -0.62, 1.5 * ss(0.4, 0.8, t) * out);
+      const g = ss(0.8, 1.2, t); B.reach('L', 0, {}); B.reach('R', 1, { at: cam(lerp(0.62, 0.20, g), lerp(-0.4, -0.13, g), lerp(-0.2, -0.27, g)), d: dir(-0.8, 0.55, -0.1), p: dir(-0.2, 0, 0.95), curl: [...close(1.0, 0.09, 1), 0.2], rate: 16, fr: 16, spread: 0.7 });
+    } else if (v === 1) {
+      const k = ss(0.35, 0.95, t), h = [lerp(-0.34, -0.03, k), lerp(-0.45, -0.17, k), lerp(-0.26, -0.36, k)], c = [0, 1, 2, 3].map(i => lerp(0.5, 1.35, ss(0.85 + i * 0.13, 1.1 + i * 0.13, t))); this.bend({ lean: 0.4, nk: 0, hd: -0.25, hr: -0.14, sway: 0.2 }); headAt(cam(0.07, 0.17, -0.40), yawOf(dir(-0.12, 0, 1)));
+      B.reach('R', 0, {}); B.reach('L', 1, { at: cam(h[0] - 0.13, h[1] + 0.02, h[2]), d: dir(0.75, 0.6, 0.05), p: dir(0.1, 0.1, -0.95), curl: [...c, 0.6], rate: 16, fr: 14, spread: 0.3 }); key.set(0.05, -0.36, -0.20, 0.9 * ss(0.36, 0.6, t) * (1 - 0.95 * ss(1.0, 1.45, t)) * (G.settings.calm ? 1 : 0.85 + 0.15 * Math.sin(t * 50)));
     } else {
-      this.loom(ss(0.4, 1.4, t)); const g = ss(v ? 0.62 : 0.85, v ? 1.15 : 1.28, t), fx0 = Math.sin(this.yaw), fz0 = Math.cos(this.yaw), face = V(this.pos.x + fx0 * 0.22, 1.74, this.pos.z + fz0 * 0.22);
-      if (v === 1) { const k = ss(0.35, 0.95, t), h = cam(lerp(-0.34, -0.05, k), lerp(-0.5, -0.27, k), lerp(-0.3, -0.44, k)); B.reach('L', 1, { at: h, d: dir(0.45, 0.75, 0.1), p: dir(0.3, 0.2, 0.9), curl: [0.95, 1, 1.05, 1.1, 0.5].map(c => c * lerp(0.4, 1.25, ss(1.15, 1.4, t))), rate: 14, fr: 14, spread: 0.3 }); B.reach('R', ss(0.9, 1.2, t), { at: cam(-0.30, 0.02, -0.26), d: dir(0.62, 0.65, 0.1), p: dir(0.3, 0, 0.9), curl: [0.2, 0.25, 0.3, 0.35, 0.1], rate: 10, fr: 10, spread: 1.1 }); shine(h.clone().addScaledVector(Y, 0.06), face.addScaledVector(Y, 0.1), ss(0.36, 0.6, t) * (1 - ss(1.3, 1.46, t)), { angle: 0.9, power: 9 }); }
-      else { for (const s of S) { const m = s === 'L' ? 1 : -1, c = [0, 1, 2, 3].map(i => lerp(-0.05, 0.62, ss(0.98 + i * 0.09, 1.2 + i * 0.09, t))); B.reach(s, 1, { at: cam(m * lerp(0.62, 0.17, g), lerp(-0.34, -0.09, g) - 0.03 * m, lerp(-0.34, -0.23, g)), d: dir(-m * lerp(0.1, 0.62, g), 0.72, lerp(-0.2, 0.32, g)), p: dir(-m * 0.55, -0.1, 0.8), curl: [...c, 0.2], rate: 18, fr: 16, spread: 1.3 - g }); } shine(cam(-0.12, -0.5, -0.1), V(this.pos.x, 1.72, this.pos.z), ss(0.42, 0.72, t) * (1 - ss(1.3, 1.55, t)), { angle: 0.8, power: 9 }); }
+      this.over(dt, 0); this.give = 0; const g = ss(0.62, 1.3, t); for (const s of S) { const m = s === 'L' ? -1 : 1; B.reach(s, 1, { at: cam(m * lerp(0.62, 0.25, g), lerp(-0.16, -0.02, g) + 0.03 * m, lerp(-0.2, -0.30, g)), d: dir(-m * lerp(0.25, 1, g), 0.28, -0.5), p: dir(-m * 0.3, -0.1, 0.9), curl: [...close(1.0, 0.08, 1), 0.15], rate: 14, fr: 16, spread: 1.2 - 0.8 * g }); }
+      const L = G.beams.claim('darkG'); if (L) { L.aim(cam(0.1, -0.42, 0.06), cam(0, 0.05, -1.2), { color: 0xffe2bd, distance: 9, decay: 1.6, penumbra: 1, angle: 0.95, power: 1.6 }); L.level = L.goal = ss(0.28, 0.42, t) * (1 - ss(0.6, 0.95, t)); } key.set(0.06, -0.30, -0.10, 0.45 * ss(0.6, 0.9, t) * out);
     }
     if (t > 0.5 && !this.said.g) { this.said.g = 1; this.snd('dark_breath', { pos: V(this.pos.x, 1.7, this.pos.z), gain: 1.3 }); this.snd('dark_near', { gain: 0.7 }); } if (t > 0.75 && this.said.g < 2) { this.said.g = 2; this.snd('dark_whisper', { gain: 0.9 }); }
-    fx.dread = 0.75; fx.breath = 0; fx.fade = t < 0.24 ? 0.4 + 0.6 * ss(0, 0.12, t) : Math.max(1 - ss(0.24, 0.5, t), ss(1.36, 1.58, t)); fx.shake = 0; fx.glitch = 0; if (t > 1.6) { fx.fade = 1; G.beams.free('darkG'); this.fade = 1; }
+    fx.dread = 0.75; fx.breath = 0; fx.fade = t < 0.24 ? 0.4 + 0.6 * ss(0, 0.12, t) : Math.max(1 - (v === 2 ? 1 : 0.6) * ss(0.24, 0.5, t), v === 2 ? 0.4 * ss(0.6, 0.9, t) : 0, ss(1.36, 1.58, t)); fx.shake = 0; fx.glitch = 0; if (t > 1.6) { fx.fade = 1; G.beams.free('darkG'); this.fade = 1; this.key.w = 0; }
   }
 
   update(dt, t, G) {
     super.update(dt, t, G); if (!this.active) return; if (this.later.length) for (const l of [...this.later]) if (this.age >= l[0]) { this.later.splice(this.later.indexOf(l), 1); l[1](); }
     if (this.state === 'grab') this.grab(dt); else if (this.facing) this.faceStep(dt);
     else { const own = !this.guest && this.state !== 'cameo'; if (this.act.kind === 'blink') { this.act.t += dt; this.blinkStep(this.act); } if (own || this.guest) this.lamps(dt); if (own) this.measure(dt); else if (this.guest) this.visit(dt); if (this.state !== 'grab') { if (this.act.kind !== 'blink') this.mind(dt); if (own) { this.torch(dt); this.cast(dt); } } }
+    if ((this.palT = (this.palT || 0) - dt) < 0) { this.palT = 0.15; this.palG = this.fade < 0.985 && !['over', 'hand', 'scare', 'walk'].includes(this.act.kind) && this.state !== 'grab' ? 1 - 0.9 * ss(0.01, 0.05, this.glow(this.pos.x, this.pos.z, 1.6)) : 1; this.palK = this.palG; }
     if (this.state !== 'cameo') { this.soot(dt); this.picture(dt); } this.place(); if (this.fade < 0.985) this.body.update(dt, this.pos, this.yaw); this.head.y = this.pos.y + 2.2 - this.body.c.drop; this.show();
     if (this.state === 'cameo' && this.act.kind === 'away') this.reset();
   }
