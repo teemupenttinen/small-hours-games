@@ -445,7 +445,7 @@ export class Dark extends Fear {
     const B = this.body, p = this.G.player.pos, you = (p.x - A.x) * A.fx + (p.z - A.z) * A.fz; if (!A.i.on || A.i.dying) return void this.unblink(); if (A.t > 0.35 && !A.h) { A.h = 1; this.snd('dark_breath', { pos: V(A.a.x, 1.8, A.a.z), gain: 0.9 }); }
     const to = Math.min(A.far, you - 1.3 + 1.7 * Math.max(0, A.t - 0.6)), v = Math.max(0, Math.min(to - A.d, dt * 3.6)); A.d += v; this.pos.x = A.a.x + A.fx * (A.d + 1.3); this.pos.z = A.a.z + A.fz * (A.d + 1.3);
     if (A.t > 3.7) { B.w.hy = 1.25 * A.s; B.w.hr = -0.25 * A.s; }      // over its shoulder
-    if (A.t > 4.9 || A.t > 2.6 && this.distance() < 1) { A.off = false; this.all(true, 30); this.snd('panel_on', { pos: V(A.i.x, 2.5, A.i.z), gain: 0.6 }); this.fade = 1; return void this.away(rnd(3, 5)); } return { fade: A.t > 0.4 ? 0 : 1, hard: A.t < 0.45, pale: 0.0052, give: 0.35 };
+    if (A.t > 4.9 || A.t > 2.6 && this.distance() < 1) { A.off = false; this.all(true, 30); this.snd('panel_on', { pos: V(A.i.x, 2.5, A.i.z), gain: 0.6 }); this.fade = 1; return void this.away(rnd(3, 5)); } return { fade: A.t > 0.4 ? 0 : 1, hard: A.t < 0.45, pale: 0.0105, give: 0.35 };
   }
   // The last lamp sinks to a glimmer. From behind, over your shoulder, a hand comes round in front of your face, slowly, as one shuts somebody's eyes; and it stops short of them. Turn, or take a step, and it was never there
   hand(i) {

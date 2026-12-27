@@ -242,7 +242,7 @@ export class Blend {
   once(key, text, sound) { if (this.said.has(key)) return; this.said.add(key); this.G.ui.say(text, 4, sound); }
   at(secs, fn) { this.late.push([this.T + secs, fn]); }
   // a sound of ours, or the nearest thing there is while it has not been made
-  snd(name, o, instead) { const a = this.G.audio; return a.play(a.bank && !a.bank[name] && instead ? instead : name, o); }
+  snd(name, o, instead) { const a = this.G.audio, k = this.G.director?.haunt?.level ?? 1; if (k < 1) o = { ...o, gain: (o?.gain ?? 1) * k }; /* the long silence */ return a.play(a.bank && !a.bank[name] && instead ? instead : name, o); }
   voice(name, gain, pos, rate = 1) { const v = this.voices[name] ||= { h: null, g: 0, next: 0 }, a = this.G.audio; if (!v.h) { if (gain < 0.01 || this.T < v.next) return; v.next = this.T + 2; v.h = a.voice?.(name, pos, { gain: 0 }) || null; if (!v.h) return; } v.g = lerp(v.g, gain, 0.12); v.h.gain?.(v.g); v.h.move?.(pos); const s = v.h.v?.s; if (s?.playbackRate) s.playbackRate.value = rate; if (gain < 0.01 && v.g < 0.01) { v.h.stop?.(0.3); v.h = null; } }
   // picture and loops belong to whoever sets them. Ours is laid on top: base is what the others last wrote, and that is what stays when we let go
   _lay(o, mem, n, v) { const m = mem[n] ||= { base: o[n] || 0, last: null }; if (o[n] !== m.last) m.base = o[n] || 0; o[n] = m.last = Math.max(m.base, v); if (v <= 0) { o[n] = m.base; delete mem[n]; } }

@@ -205,7 +205,7 @@ export class Haunt {
     const Q = this.Q, D = this.D, c = Q.c, B = this.box.position, end = D.step === 'leave', log = t => D.log.push([+(D.G.t - D.stats.t0).toFixed(1), t]); if (c?.found > 1) return;
     const set = (id, at, all = [at]) => { (Q.had ||= new Set()).add(id); Q.c = { id, at, all: all.slice(0, 4), found: 0, t: 0, last: D.step === 'leave' }; log('change: ' + id); };
     const box = (x, z, yaw = 0.25) => { B.set(x, 0, z); this.box.rotation.y = yaw; this.box.visible = true; D.used.add('packed'); set('box', [x, 0.4, z]); };
-    if (c) { c.t += dt; if (c.all.some(a => D.far({ x: a[0], z: a[2] }) < 9 && D.sees(...a, 0.79)) && (c.found += dt * 2.5) > 1) { this.draw.found = 1; return log('change found: ' + c.id); } } if (D.G.phase === 'exit') return;
+    if (c) { c.t += dt; if (c.all.some(a => D.far({ x: a[0], z: a[2] }) < 6.5 && D.sees(...a, 0.79)) && (c.found += dt * 2.5) > 1) { this.draw.found = 1; return log('change found: ' + c.id); } } if (D.G.phase === 'exit') return;
     // whoever has walked past it all: then it has gone ahead, and stands behind the last door as that opens
     { const d = this.W.lastDoor; if (end && !Q.door && !d.hidden && d.k < 0.02 && !(this.box.visible && D.sees(B.x, 0.25, B.z, 0.5))) { Q.door = true; return box(d.x + 2.6, d.z + 0.64, 1.57); } }
     if (Q.door) return;
