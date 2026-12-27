@@ -85,6 +85,14 @@ export class OfficeWorld {
     for (const c of this.colliders) if (c.on && c.solid && c.tag !== 'wall' && c.y0 < 1.5 && c.y1 > 0.15) this._fill(F, c.x0 - r, c.x1 + r, c.z0 - r, c.z1 + r, 0); return F; }
   _fill(F, x0, x1, z0, z1, v) { for (let j = Math.max(0, Math.ceil(z0 / NAV - 0.5)); (j + 0.5) * NAV <= z1 && j < NZ; j++) for (let i = Math.max(0, Math.ceil(x0 / NAV - 0.5)); (i + 0.5) * NAV <= x1 && i < NX; i++) F[i + j * NX] = v; }
   canStand(x, z) { return !!this.nav()[Math.floor(x / NAV) + Math.floor(z / NAV) * NX]; }
+  // would a box put here be in somebody's way? true in front of any opening, and wherever free floor around it would fall into two parts
+  closes(x0, x1, z0, z1) {
+    for (const w of P.WALLS) for (const o of w.open) { if (o.kind !== 'gap' && o.kind !== 'door') continue; const X = w.axis === 'x', [a, b, c, d] = X ? [x0, x1, z0, z1] : [z0, z1, x0, x1]; if (b > o.u0 - 0.1 && a < o.u1 + 0.1 && d > w.at - 1 && c < w.at + 1) return true; }
+    const F = this.nav(), r = 0.28, m = 6, i0 = Math.max(0, Math.floor(x0 / NAV) - m), i1 = Math.min(NX - 1, Math.floor(x1 / NAV) + m), j0 = Math.max(0, Math.floor(z0 / NAV) - m), j1 = Math.min(NZ - 1, Math.floor(z1 / NAV) + m), w = i1 - i0 + 1, n = w * (j1 - j0 + 1);
+    const parts = free => { const L = new Int16Array(n); let k = 0; for (let s = 0; s < n; s++) { if (L[s] || !free(s)) continue; L[s] = ++k; const st = [s]; while (st.length) { const q = st.pop(), i = q % w; for (const t of [i > 0 ? q - 1 : -1, i < w - 1 ? q + 1 : -1, q - w, q + w]) if (t >= 0 && t < n && !L[t] && free(t)) { L[t] = k; st.push(t); } } } return L; };
+    const was = s => !!F[i0 + s % w + (j0 + Math.floor(s / w)) * NX], now = s => { const x = (i0 + s % w + 0.5) * NAV, z = (j0 + Math.floor(s / w) + 0.5) * NAV; return was(s) && !(x >= x0 - r && x <= x1 + r && z >= z0 - r && z <= z1 + r); };
+    const A = parts(was), B = parts(now), to = new Map(); for (let s = 0; s < n; s++) if (B[s]) { const o = to.get(A[s]); if (o === undefined) to.set(A[s], B[s]); else if (o !== B[s]) return true; } return false;
+  }
   // the nearest free cell's middle
   standNear(x, z, max = 2) { const F = this.nav(); let best = null, bd = max * max; const n = Math.ceil(max / NAV), ci = Math.floor(x / NAV), cj = Math.floor(z / NAV); for (let j = cj - n; j <= cj + n; j++) for (let i = ci - n; i <= ci + n; i++) { if (i < 0 || j < 0 || i >= NX || j >= NZ || !F[i + j * NX]) continue; const X = (i + 0.5) * NAV, Z = (j + 0.5) * NAV, d = (X - x) ** 2 + (Z - z) ** 2; if (d < bd) { bd = d; best = { x: X, z: Z }; } } return best; }
   // way from a to b as [{x, z}, ...], pulled straight where nothing stands between; null when there is none
