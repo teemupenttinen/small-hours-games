@@ -25,7 +25,10 @@ const put = (id, html) => { if (last[id] !== html) { last[id] = html; $(id).inne
 G.relabel = () => { for (const id of ['goal', 'act', 'cap', 'kit']) if (last[id]) $(id).innerHTML = G.pad.label(last[id]); };
 let capUntil = 0;
 G.ui = {
-  goal(text, hint = '') { put('goal', text + (hint ? `<small>${hint}</small>` : '')); $('goal').style.opacity = 1; },
+  goal(text, hint = '') {
+    const was = last.goal, e = $('goal'); put('goal', text + (hint ? `<small>${hint}</small>` : '')); e.style.opacity = 1;
+    if (G.mode === 'office' && text && last.goal !== was) e.animate(G.settings.calm ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'scale(1.18)', transformOrigin: '0 0' }, { opacity: 1, transform: 'scale(1.18)', transformOrigin: '0 0', offset: 0.2 }, { opacity: 1, transform: 'scale(1.18)', transformOrigin: '0 0', offset: 0.7 }, { opacity: 1, transform: 'none', transformOrigin: '0 0' }], { duration: G.settings.calm ? 600 : 2200, easing: 'ease-out' });      // a new one is larger for a moment, so that it is seen
+  },
   say(text, secs = 3.5, sound = false) { put('cap', text); $('cap').className = sound ? 'sound' : ''; $('cap').style.opacity = 1; capUntil = G.t + secs; },
   prompt(text) { put('act', text); },
   kit(text) { put('kit', text); },

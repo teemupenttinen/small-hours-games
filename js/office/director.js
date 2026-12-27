@@ -13,7 +13,7 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('vh.off
 const MEM = { at: null, deaths: 0, used: new Set(), slip: false, said: new Set(), told: new Map(), caught: 0, lamp: 0.13, hunted: 0, end: '', hunts: 0, tubes: 0, tubeT: -99, dims: 0, gaps: [], lastT: -99 };                      // lives as long as the page. What is worth more than that is in the store as `night`: the last checkpoint, for whoever closes the window and comes back
 
 const TOP = [99, 0.5, 0.25, 0.05, -0.1];                      // how far the camera may open after the blackout, by power (log2 of its gain)
-const THINGS = ['plate', 'file', 'card'], NAME = { plate: 'Your name plate', file: 'Your file', card: 'The key card' }, PLACE = { plate: "Manager's office.", file: 'The archive, off the corridor.', card: 'Server room, through the archive.' };
+const THINGS = ['plate', 'file', 'card'], NAME = { plate: 'Your name plate', file: 'Your file', card: 'The key card' }, FIND = { plate: 'Find your name plate.', file: 'Find your file.', card: 'Take the key card.' }, PLACE = { plate: "The manager's office, across the corridor from the lifts.", file: 'The archive, on the other side of the corridor.', card: 'The server room. The way in is through the archive.' };
 // who has your file tonight: the desk, where on it, and how to find it. One lamp stays on over it
 const LENT = { 14: [7.3, 8.62, 'It stands behind yours.'], 2: [2.5, 3.42, 'The far corner, by the windows.'], 22: [12.1, 8.62, 'By the way out to the corridor.'] };
 const SHARE = [32, 50, 50, 50], MOST = 135, NEED = [18, 50, 78, 105];      // how many seconds may be a hunt by what has been given back, and in all: more than that and it is only work. NEED: who has had less than this by then is not left alone for long
@@ -200,7 +200,7 @@ export class OfficeDirector {
   // ---------- after the interview ----------
   answered(r) {
     this.result = r; if (!r.kept) store.set('last', { picks: r.picks, extra: this.talk.extra, notes: r.notes, looks: r.looks, answers: r.answers }); this.cast(); this.putFile(); this.rise = 1; this.p.hasTorch = true; this.setPower(0, true); this.sound('chair_roll', { gain: 0.7 }); this.G.ui.prompt('');
-    this.at(1.7, () => { this.phase('floor'); this.step = 'home'; if (this.haunt.draw.lift === 'open') { this.W.doors.lift1.set(1, 99); this.liftDoor(1); this.ride = { s: 'open', t: 0 }; } this.goal('Go home.', 'The lifts are in the lobby.'); }); this.at(2.4, () => { this.sound('lift_ding', { pos: V(21.2, 2, 18.8), gain: 1 }); this.wake('corrL'); });
+    this.at(1.7, () => { this.phase('floor'); this.step = 'home'; if (this.haunt.draw.lift === 'open') { this.W.doors.lift1.set(1, 99); this.liftDoor(1); this.ride = { s: 'open', t: 0 }; } this.goal('Go home.', 'Take the lift: out to the corridor, then left.'); }); this.at(2.4, () => { this.sound('lift_ding', { pos: V(21.2, 2, 18.8), gain: 1 }); this.wake('corrL'); });
   }
 
   // ---------- power and motion sensors ----------
@@ -298,7 +298,7 @@ export class OfficeDirector {
     else { if (!this.mute) this.at(0.6, () => this.G.audio.hush(2.5)); this.W.doors.server.locked = false; if (this.haunt.draw.still !== 'card' || this.haunt.draw.done) this.occ = { t: 0, s: 'set' }; this.turn([['quiet', 4], ['hunt', 0.62, 55], ['quiet', 13], ['omen', 0.9], ['quiet', 5], ['hunt', 0.7, 50]], true); }
   }
   give() {
-    const W = this.W, id = this.carrying, n = this.returned + 1; this.carrying = null; W.tray.give?.(id); this.sound('give_tray', { pos: W.tray.pos, gain: 1 }); this.mark('gave ' + id); this.step = 'wait'; this.goal(''); this.G.ui.kit(''); if (this.hunted && (!this.H.met || this.H.t < Math.min(18, this.H.want * 0.7))) { this.owe = () => this.thanks(n); this.H.owed = this.H.t; return; } this.thanks(n);
+    const W = this.W, id = this.carrying, n = this.returned + 1; this.carrying = null; W.tray.give?.(id); this.sound('give_tray', { pos: W.tray.pos, gain: 1 }); this.mark('gave ' + id); this.step = 'wait'; this.goal(`${['One', 'Two', 'Three'][n - 1]} of three given back.`, n < 3 ? 'The next one will stand here soon.' : ''); this.G.ui.kit(''); if (this.hunted && (!this.H.met || this.H.t < Math.min(18, this.H.want * 0.7))) { this.owe = () => this.thanks(n); this.H.owed = this.H.t; return; } this.thanks(n);
   }
   // it is done, and the building answers
   thanks(n) {
@@ -310,8 +310,8 @@ export class OfficeDirector {
   // that was all, and you may go. But by the lifts there is still only a wall, until something has been past there (due: see stepPace)
   free() { this.step = 'leave'; this.G.ui.kit(''); this.errand(); this.keep('s3', { signed: true }); if (!this.past || this.hunted || this.mute || this.lax) { this.due = 0.01; this.turn([['quiet', 4], ['hunt', 0.62, 45], ['quiet', 20]], true); return; } this.due = 0; this.openLast(); this.plan(); }
   errand() {
-    const n = this.returned, id = THINGS[n]; if (this.carrying) { this.goal('Give it back.', 'The tray, in the interview room.'); this.G.ui.kit(`<b>${NAME[this.carrying]}</b>`); return; } this.G.ui.kit('');
-    if (id) this.goal(`${NAME[id]}.`, id === 'file' && this.slipRead ? `Desk ${this.lent.n} has it. ${this.lent.where}` : id === 'card' && !this.haveKey ? 'Server room. The key hangs in the kitchen.' : PLACE[id]); else this.goal('You may go.', 'By the lifts.'); this.lead();
+    const n = this.returned, id = THINGS[n]; if (this.carrying) { this.goal('Give it back.', 'Put it in the tray in the interview room.'); this.G.ui.kit(`<b>${NAME[this.carrying]}</b>`); return; } this.G.ui.kit('');
+    if (id === 'card' && !this.haveKey) this.goal('Get the server room key.', 'It hangs in the kitchen, at the end of the corridor.'); else if (id === 'file' && this.slipRead) this.goal(`Find desk ${this.lent.n}.`, `Your file is on it. ${this.lent.where}`); else if (id) this.goal(FIND[id], PLACE[id]); else if (this.W.lastDoor.goal) this.goal('Get out.', 'The open door, by the lifts.'); else this.goal('Go to the lifts.', 'A way out will open there. Stay alive until it does.'); this.lead();
   }
   // the paper by the lifts, the paper over the tray, the sign beside the last door
   post() {
@@ -334,7 +334,7 @@ export class OfficeDirector {
   callLift() {
     const how = this.haunt.draw.lift, L = this.W.doors.lift1; this.ride = { s: 'called', t: 0 }; ['3', '4', '5', '6', '7'].forEach((f, i) => this.at(0.6 + i * 0.95, () => L.show?.(f))); this.sound('beep_soft', { gain: 0.6 }); this.at(1.4, () => this.sound('lift_groan', { pos: V(21.15, 1.5, 19.6), gain: 1 })); let t = 4.6;
     if (how === 'inside') { this.at(4.4, () => { this.mark('home: a knock from inside'); for (let i = 0; i < 3; i++) this.at(i * 0.6, () => this.sound('doctor_knock', { pos: V(21.15, 1.2, 19.2), gain: 1.2, rate: 0.8 })); }); t = 8; }
-    this.at(t, () => this.sound('lift_ding', { pos: V(21.15, 2, 19), gain: 1 })); this.at(t + 0.6, () => { this.liftDoor(1); this.ride.s = 'open'; this.goal('Go home.'); }); }
+    this.at(t, () => this.sound('lift_ding', { pos: V(21.15, 2, 19), gain: 1 })); this.at(t + 0.6, () => { this.liftDoor(1); this.ride.s = 'open'; this.goal('Go home.', 'The lift is open. Step in.'); }); }
   liftDoor(k, id = 'lift1') { const d = this.W.doors[id]; this.sound('lift_doors', { pos: V(d.x, 1.2, d.z), gain: 1 }); d.set(k, 0.75); d.light?.(1); if (!k) this.at(2.6, () => { if (!this.ride) d.light?.(0); }); const b = k ? this.G.beams.claim('lift') : null; if (b) b.aim([d.x, 2.35, 20.05], [d.x, 0, 19.75], { angle: 1.15, power: 11, distance: 6, decay: 1.6, color: 0xf2f4e6, penumbra: 0.9 }).set(1, 7); else if (!k && !(this.ride?.s === 'down')) this.at(1.3, () => this.G.beams.free('lift')); }
   riding(dt) {
     const R = this.ride, p = this.p, { G } = this; if (!R) return; R.t += dt; if (p.pos.z > 19.1) { p.pos.x = clamp(p.pos.x, 20.88, 21.42); p.pos.z = Math.min(p.pos.z, 20.2); }
@@ -348,8 +348,8 @@ export class OfficeDirector {
   occupied(dt) {
     const O = this.occ, d = this.W.doors.hr, q = V(19.3, 1.2, 2.2); if (!O || this.mute && O.s === 'set') return; O.t += dt; const near = this.far(d) < 2.6 && this.p.pos.z > 5.1;
     if (O.s === 'set') { if (this.far(d) > 5 && !this.sees(d.x, 1.2, d.z, 0.4)) { d.set(0, 99); d.locked = true; O.s = 'taken'; if (!this.owned()) this.keepLit = 'hr'; this.wake('hr', true); O.voice = this.sound('eyes_murmur', { pos: q, gain: 0.9 }); O.again = 0; } }
-    else if (O.s === 'taken') { if ((O.again += dt) > 9 && !near) { O.again = 0; O.voice = this.sound('eyes_murmur', { pos: q, gain: 0.9 }); } this.zones.hr.t = this.G.t; if (near && (O.near = (O.near || 0) + dt) > 0.6) { O.s = 'wait'; O.t = 0; O.voice?.stop?.(); this.mark('the room is taken'); this.haunt.door(); } }
-    else if (O.s === 'wait') { this.zones.hr.t = this.G.t; if (O.t > 8 && !O.c) { O.c = 1; this.sound('chair_roll', { pos: q, gain: 1 }); } if (O.t > (MEM.deaths || this.fear.name === 'dark' ? 9.5 : 13)) { O.s = 'open'; this.occ = null; this.keepLit = null; d.locked = false; d.leave = this.G.t + 2.4; d.set(1, 0.45); this.sound('door_office_open', { pos: V(d.x, 1, d.z), gain: 1.2, rate: 0.85 }); this.mark('called in'); if (this.hunted && this.H.met && this.H.t > 9) this.stepPace(); } }
+    else if (O.s === 'taken') { if ((O.again += dt) > 9 && !near) { O.again = 0; O.voice = this.sound('eyes_murmur', { pos: q, gain: 0.9 }); } this.zones.hr.t = this.G.t; if (near && (O.near = (O.near || 0) + dt) > 0.6) { O.s = 'wait'; O.t = 0; this.goal('Wait your turn.', 'The interview room is taken. The door will open.'); O.voice?.stop?.(); this.mark('the room is taken'); this.haunt.door(); } }
+    else if (O.s === 'wait') { this.zones.hr.t = this.G.t; if (O.t > 8 && !O.c) { O.c = 1; this.sound('chair_roll', { pos: q, gain: 1 }); } if (O.t > (MEM.deaths || this.fear.name === 'dark' ? 9.5 : 13)) { O.s = 'open'; this.occ = null; this.keepLit = null; this.errand(); d.locked = false; d.leave = this.G.t + 2.4; d.set(1, 0.45); this.sound('door_office_open', { pos: V(d.x, 1, d.z), gain: 1.2, rate: 0.85 }); this.mark('called in'); if (this.hunted && this.H.met && this.H.t > 9) this.stepPace(); } }
   }
   liftComes() { if (this.ride) return false; const q = V(23.55, 2, 19); this.W.doors.lift2.show?.('7'); this.sound('lift_ding', { pos: q, gain: 1.3 }); this.at(0.8, () => this.liftDoor(1, 'lift2')); this.at(9, () => { this.liftDoor(0, 'lift2'); }); this.at(11.5, () => this.sound('lift_groan', { pos: q, gain: 0.9 })); }
 
@@ -448,12 +448,12 @@ export class OfficeDirector {
   }
 
   // ---------- the door that was never there ----------
-  openLast(now) { const d = this.W.lastDoor; if (!d.goal || now) { d.hide(false); d.locked = false; if (now) d.set(1, 99); else { this.at(0.4, () => this.sound('lift_ding', { pos: V(22, 2, 18.5), gain: 1.2 })); this.at(2, () => { d.set(1, 0.35); this.sound('door_office_open', { pos: V(d.x, 1, d.z), gain: 1.6, rate: 0.8 }); }); } } this.W.light('exit', 0, { rate: 99 }); this.W.light(P.LAMPS.find(l => l.zone === 'exit').n, 0.7, { rate: 3, flicker: 0.2 }); }
+  openLast(now) { const d = this.W.lastDoor; if (!d.goal || now) { d.hide(false); d.locked = false; if (now) d.set(1, 99); else { this.at(2.1, () => { if (this.step === 'leave') this.errand(); }); this.at(0.4, () => this.sound('lift_ding', { pos: V(22, 2, 18.5), gain: 1.2 })); this.at(2, () => { d.set(1, 0.35); this.sound('door_office_open', { pos: V(d.x, 1, d.z), gain: 1.6, rate: 0.8 }); }); } } this.W.light('exit', 0, { rate: 99 }); this.W.light(P.LAMPS.find(l => l.zone === 'exit').n, 0.7, { rate: 3, flicker: 0.2 }); }
   enterExit(now) {
-    const d = this.W.lastDoor; this.phase('exit'); this.keep('exit'); this.step = 'face'; this.fear.calm(); this.H = null; this.goal(''); d.set(0, now ? 99 : 1.1); d.locked = true; if (!now) this.sound('door_office_close', { pos: V(d.x, 1, d.z), gain: 1.4 }); this.exitT = 0; for (const l of this.W.lamps) l.mine = 0; if (this.end) this.tube(); this.at(now ? 0.3 : 1.6, () => { this.mixed = 0; this.second.second(0); this.blend.set(0.5); this.fear.face(); this.mark('face'); }); }
+    const d = this.W.lastDoor; this.phase('exit'); this.keep('exit'); this.step = 'face'; this.fear.calm(); this.H = null; this.goal(''); d.set(0, now ? 99 : 1.1); d.locked = true; if (!now) this.sound('door_office_close', { pos: V(d.x, 1, d.z), gain: 1.4 }); this.exitT = 0; for (const l of this.W.lamps) l.mine = 0; if (this.end) this.tube(); this.at(now ? 0.3 : 1.6, () => { this.mixed = 0; this.second.second(0); this.blend.set(0.5); this.fear.face(); this.mark('face'); if (!this.told) this.goal('Get to the far door.', 'Something is in the way.'); }); }
   lastCorridor(dt) {
-    const f = this.fear, o = this.W.doors.out, p = this.p; this.exitT += dt; this.behind(); if (this.step === 'face' && f.facing && f.faced >= 1) { this.step = 'go'; this.mark('faced'); o.locked = false; this.G.audio.hush(2.4); this.at(2.4, () => { o.set(1, 0.5); this.sound('door_office_open', { pos: V(o.x, 1, o.z), gain: 1.4 }); this.goal('Go home.'); }); }
-    if (this.step === 'face' && this.exitT > (MEM.deaths ? 6 : 26) && !this.told) { this.told = true; this.goal(f.info.face, this.words.hint); }
+    const f = this.fear, o = this.W.doors.out, p = this.p; this.exitT += dt; this.behind(); if (this.step === 'face' && f.facing && f.faced >= 1) { this.step = 'go'; this.mark('faced'); o.locked = false; this.G.audio.hush(2.4); this.at(2.4, () => { o.set(1, 0.5); this.sound('door_office_open', { pos: V(o.x, 1, o.z), gain: 1.4 }); this.goal('Go home.', 'The door is open.'); }); }
+    if (this.step === 'face' && this.exitT > (MEM.deaths ? 6 : 16) && !this.told) { this.told = true; this.goal(f.info.face, this.words.hint); }
     if (this.step === 'go' && o.k > 0.5 && p.pos.x > 41.3) this.leave();
   }
   // Out. And then it is 21:41, the lamps are on, and you are sitting at your desk
@@ -491,7 +491,6 @@ export class OfficeDirector {
     if (this.fear?.active && !this.dead && !this.won) { if (p.noise > 0.3 && !this.mute) this.fear.hear(p.pos, p.noise); this.pace(dt); this.beats(dt); this.signs(); this.wall(dt); this.chairs(dt); } if (this.first && !this.dead) this.meeting(dt, t); if (G.phase !== 'interview') this.haunt.update(dt, t); if (this.guestT > 0) { this.guestT -= dt; const s = this.second; if (!s.active && s.group.visible) s.update(dt, t, G); if (this.guestT <= 0 && !this.mixed) s.reset(); } if (this.fear && !this.won) this.blend.update(dt, t);
     if (this.phone > 0) this.phone -= dt; this.glass(dt); this.sensors(dt); this.riding(dt); this.occupied(dt); this.shy(); this.shade(); if (G.phase !== 'interview' && G.phase !== 'out') { this.use(); this.read(dt); }
     if (G.phase === 's3' && !this.dead && p.pos.x > 27 && p.pos.z > 15) this.enterExit(); if (G.phase === 'exit' && !this.dead) this.lastCorridor(dt);
-    if (G.phase === 'floor' && this.step === 'home' && this.phaseT > 45 && !this.hinted) { this.hinted = true; this.goal('Go home.', 'Out to the corridor, then left.'); }
     // the picture. The fears may ask for more of it than this: only what is ours is set here
     if (fx.fade !== this.fadeTo) fx.fade = this.fadeTo > fx.fade ? Math.min(this.fadeTo, fx.fade + dt * this.fadeRate) : Math.max(this.fadeTo, fx.fade - dt * this.fadeRate); if (this.fault > 0) { this.fault = Math.max(0, this.fault - dt * 3); fx.glitch = this.fault * (G.settings.calm ? 0.12 : 0.4); } if (this.torn) { fx.static = this.torn; fx.glitch = this.torn; } if (fx.shake > 0 && fx.shake === this.shook) fx.shake = Math.max(0, fx.shake - dt * 1.6); this.shook = fx.shake;      // a jolt dies away. Whoever sets it anew in every frame keeps it
     const deep = G.phase === 'out' || G.phase === 'interview' ? 0 : [0.15, 0.3, 0.5, 0.7, 0.8][this.power]; this.hum = (this.hum || 0) + (deep - (this.hum || 0)) * dt * 0.3; audio.set('o_dread', this.hum * this.haunt.level); audio.set('o_room', this.won ? 0.7 : lerp(0.65, 0.25, this.power / 4));

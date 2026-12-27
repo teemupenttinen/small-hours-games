@@ -257,9 +257,9 @@ export class Haunt {
   // sign: at your own desk, with your back to all of it. copy: the copier has something for you. light: the last one out turns off the lights, and the switch is at the far end
   sign() {
     const D = this.D, k = this.draw.last; this.S = { s: k === 'sign' ? 'go' : k, t: 0, k: 0, lines: 0, on: false, lost: 0, try: 3 }; D.step = 'sign'; this.mark('last: ' + k); const I = D.talk; I.wall = 900;
-    if (k === 'sign') { D.goal('Sign out.', 'Your own desk. The form is still open.'); I.show(['One thing is', 'left to sign.']); this.snd('beep_soft', { pos: V(P.SCREEN.x, 1, P.SCREEN.z), gain: 1.6 }); }
-    if (k === 'copy') { I.wall = 0; D.step = 'copy'; D.goal('Take your copy.', 'The copier, by the passage.'); this.sheet(); this.W.copier?.print(this.copy.t, 2.6); }
-    if (k === 'light') { D.goal('Last one out turns off the lights.', 'The switch is in the office, at the far end.'); I.show(['Last one out', 'turns off the lights.']); }
+    if (k === 'sign') { D.goal('Sign out.', 'Go back to your own desk. The form is still open.'); I.show(['One thing is', 'left to sign.']); this.snd('beep_soft', { pos: V(P.SCREEN.x, 1, P.SCREEN.z), gain: 1.6 }); }
+    if (k === 'copy') { I.wall = 0; D.step = 'copy'; D.goal('Take your copy.', 'The copier in the open office, by the passage.'); this.sheet(); this.W.copier?.print(this.copy.t, 2.6); }
+    if (k === 'light') { D.goal('Turn off the lights.', 'The switch is at the far end of the open office.'); I.show(['Last one out', 'turns off the lights.']); }
     D.lead(); D.turn([...(D.lax && k !== 'sign' ? [['quiet', 5]] : [['quiet', 10], ['omen', 0.8], ['quiet', 8]]), ['hunt', 0.55, 45], ['quiet', 15], ['omen', 0.9], ['quiet', 9]]);
   }
   goalAt() { const k = this.S?.s; return !k ? null : k === 'copy' ? [16.6, 0, 7.65] : k === 'light' ? [0, 0, 10.7] : [P.START.x, 0, P.START.z]; }
