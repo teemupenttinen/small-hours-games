@@ -238,7 +238,7 @@ export class Blend {
   // ---------- what it may do ----------
   get risky() { return this.k > 0.45 && this.q.real && !this.main.facing; }                // from the second stage on, and only while it really hunts
   tellIt(loud, x, z) { if (this.second?.clash && this.main.state === 'hunt' || !this.risky || this.told > 0) return false; this.told = 4; const p = this.G.player.pos; this.main.hear(x === undefined ? p : { x, y: 0, z, level: 0 }, loud); return true; }
-  learn() { const w = TRAITS[this.id]; if (!w || this.said.has('know')) return; this.said.add('know'); this.at(0.8, () => this.G.ui.say(w.know, 4.5)); }
+  learn() { const w = TRAITS[this.id]; if (!w || this.said.has('know')) return; this.said.add('know'); const D = this.G.director; if (D?.knew) return; if (D) D.knew = true; this.at(0.8, () => this.G.ui.say(w.know, 4.5)); }
   once(key, text, sound) { if (this.said.has(key)) return; this.said.add(key); this.G.ui.say(text, 4, sound); }
   at(secs, fn) { this.late.push([this.T + secs, fn]); }
   // a sound of ours, or the nearest thing there is while it has not been made
