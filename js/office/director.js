@@ -10,9 +10,9 @@ import { Haunt } from './haunt.js';
 import { Interview, honest, decide, written, order, FEARS, QUESTIONS } from './interview.js';
 const { clamp, ss, lerp } = P, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), key = k => `<kbd>${k}</kbd> `, rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)], HM = (h, m, s = 0) => h * 3600 + m * 60 + s, esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('vh.office.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('vh.office.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
-const MEM = { at: null, deaths: 0, used: new Set(), slip: false, said: new Set(), lamp: 0.13 };                      // lives as long as the page. What is worth more than that is in the store as `night`: the last checkpoint, for whoever closes the window and comes back
+const MEM = { at: null, deaths: 0, used: new Set(), slip: false, said: new Set(), told: new Map(), caught: 0, lamp: 0.13 };                      // lives as long as the page. What is worth more than that is in the store as `night`: the last checkpoint, for whoever closes the window and comes back
 
-const TOP = [99, 0.8, 0.55, 0.3, 0.1];                      // how far the camera may open after the blackout, by power (log2 of its gain)
+const TOP = [99, 0.5, 0.25, 0.05, -0.1];                      // how far the camera may open after the blackout, by power (log2 of its gain)
 const THINGS = ['plate', 'file', 'card'], NAME = { plate: 'Your name plate', file: 'Your file', card: 'The key card' }, PLACE = { plate: "Manager's office.", file: 'The archive, off the corridor.', card: 'Server room, through the archive.' };
 const FILE = { x: 7.3, y: 0.775, z: 8.62 }, HOOK = { x: 4.7, y: 1.42, z: 13.55 };               // desk 14 has your file, and the key to the server room hangs in the kitchen
 // what each fear sounds like in the mouth of an office. rule: the notice by the lifts. face: the sign beside the last door. know: what the form thinks of you. head, end: the card when you got out
@@ -46,7 +46,7 @@ class Paper {
     if (foot) { fit(foot, 17, 400); g.fillText(foot, 28, H - 26); }
     g.globalAlpha = 0.07; for (let i = 0; i < 90; i++) { g.fillStyle = i % 2 ? '#fff' : '#000'; g.fillRect(((i * 97) % W), (i * 53) % H, 1 + i % 3, 30 + (i * 31) % 90); } g.globalAlpha = 1; g.fillStyle = 'rgba(196,190,160,.75)'; for (const x of [6, W - 66]) g.fillRect(x, 0, 60, 20); this.t.needsUpdate = true; return this;
   }
-  show(on = true, say = '', secs = 5) { this.m.visible = on; this.say = say; this.secs = secs; this.next = 0; this.look = 0; return this; }
+  show(on = true, say = '', secs = 5, key = '') { this.m.visible = on; this.say = say; this.key = key; this.secs = secs; this.next = 0; this.look = 0; return this; }
 }
 // ---------- somebody ----------
 // A person with their back to you, far off, in the light of one lamp. Never near, never in the torch: it is gone before that
@@ -96,6 +96,9 @@ const DECK = [
   { id: 'typing', in: [FL, S1], when: D => D.here('corridor', 'passage', 'boss', 'archive', 'kitchen'), go: D => { const q = V(6, 0.8, 8.6); for (let i = 0, t = 0; i < 26; i++) { t += Math.random() < 0.15 ? 0.5 : rnd(0.09, 0.2); D.at(t, () => { if (!D.here('office')) D.sound('type', { pos: q, gain: 1.4 }); }); } } },
 ];
 
+// how far a sign over a door reaches, and where the lamps only live by failing: what is seen of a lit doorway from the dark is these
+const SIGN = 0.85, POOL = 0.97, SPILL = 0.1, HALL = ['corrW', 'corrE', 'corrL', 'lobby', 'passage'];
+
 export class OfficeDirector {
   constructor(G) {
     Object.assign(this, { G, date: '2026-08-31', clock: HM(21, 40), checkpoint: 'start', dead: null, won: false, queue: [], returned: 0, fear: null, second: null, result: null, fadeTo: 0, fadeRate: 3, fault: 0, log: [], carrying: null, step: '', zones: {}, power: 0, used: new Set(), beatT: 0, H: null, papers: [], prompt: '', talk: null, rise: 0, mercy: 1, stats: { t0: 0, runs: 0, dark: 0 } });
@@ -112,12 +115,14 @@ export class OfficeDirector {
   sound(n, o) { return this.G.audio.play(n, o); }
   say(...a) { this.G.ui.say(...a); }
   goal(text, hint = '') { this.G.ui.goal(text, hint); }
-  mark(what) { this.log.push([+(this.G.t - this.stats.t0).toFixed(1), what]); }
+  mark(what) { this.eventT = this.G.t; this.log.push([+(this.G.t - this.stats.t0).toFixed(1), what]); }
   phase(n) { this.G.phase = n; this.phaseT = 0; this.mark('phase ' + n); }
   // ---------- where things are ----------
   pair(n) { return this.fear?.name === n || this.second?.name === n; }
   // a sentence of the story is said once in a night, whatever happens
   tell(text, secs) { if (MEM.said.has(text)) return; MEM.said.add(text); this.say(text, secs); }
+  // A rule is said when it is found, and once more after a catch, if it was not understood: on the card or by the paper, whichever comes first. Anything else on paper is said once. It can always be read where it hangs
+  teach(k) { const m = MEM.told.get(k); if (m && (!/^(rule|face):/.test(k) || m.n > 1 || MEM.caught <= m.at)) return false; MEM.told.set(k, { n: (m?.n || 0) + 1, at: MEM.caught }); return true; }
   here(...r) { return r.includes(P.roomAt(this.p.pos.x, this.p.pos.z)?.id); }
   far(q) { return Math.hypot(q.x - this.p.pos.x, q.z - this.p.pos.z); }
   back(d) { const p = this.p, x = p.pos.x + Math.sin(p.yaw) * d, z = p.pos.z + Math.cos(p.yaw) * d, q = this.W.standNear(x, z, 3) || { x, z }; return V(q.x, 0.6, q.z); }
@@ -141,7 +146,7 @@ export class OfficeDirector {
   begin(cp) {
     const old = cp === 'start' && this.menu ? this.left() : null; if (old) { cp = old.cp; Object.assign(MEM, { at: null, slip: !!old.slip, used: new Set(old.used) }); }      // the button under the title, not `Start over`
     const { G } = this, W = G.world, p = G.player, q = new URLSearchParams(location.search).get('fear'), saved = cp && typeof cp === 'object' ? cp : null, id = saved ? saved.id : ['floor', 's1', 's2', 's3', 'exit'].includes(cp) ? cp : 'start'; const q2 = new URLSearchParams(location.search).get('second'); const all = G.aliens.map(a => a.name); this.want = all.includes(q) ? q : null; this.want2 = all.includes(q2) ? q2 : null; this.menu = null; this.queue = []; this.man.visible = false; W.light('all', 0, { rate: 99 });
-    if (id !== 'start' && MEM.at === id && saved) MEM.deaths++; else MEM.deaths = 0; MEM.at = id; if (old) { MEM.deaths = old.deaths || 0; MEM.lamp = old.lamp ?? MEM.lamp; } if (id === 'start') { MEM.used.clear(); MEM.said.clear(); MEM.slip = false; MEM.lamp = Math.random(); store.set('night', null); } else if (saved) this.save(); this.haunt.begin(id, old); this.used = new Set(MEM.used); this.mercy = Math.max(0.5, 1 - MEM.deaths * 0.13); G.ui.goal(''); G.ui.prompt(''); G.ui.kit(''); G.ui.say('', 0); G.fx.fade = 1; this.fadeTo = 0; this.stats.t0 = G.t - (saved?.length || 0); this.checkpoint = saved || (id === 'start' ? 'start' : { id });
+    if (id !== 'start' && MEM.at === id && saved) MEM.deaths++; else MEM.deaths = 0; MEM.at = id; if (old) { MEM.deaths = old.deaths || 0; MEM.lamp = old.lamp ?? MEM.lamp; } if (id === 'start') { MEM.used.clear(); MEM.said.clear(); MEM.told.clear(); MEM.caught = 0; MEM.slip = false; MEM.lamp = Math.random(); store.set('night', null); } else if (saved) this.save(); this.haunt.begin(id, old); this.used = new Set(MEM.used); this.mercy = Math.max(0.5, 1 - MEM.deaths * 0.13); G.ui.goal(''); G.ui.prompt(''); G.ui.kit(''); G.ui.say('', 0); G.fx.fade = 1; this.fadeTo = 0; this.stats.t0 = G.t - (saved?.length || 0); this.checkpoint = saved || (id === 'start' ? 'start' : { id });
     for (const n in G.audio.loops) G.audio.set(n, 0);                                    // the sound outlives the building: whatever hummed in the last night stops here
     G.audio.follow?.(false); G.audio.power?.(id === 'start' ? 1 : 0); G.audio.set('o_room', 0.6); G.audio.set('o_city', 0.4); G.audio.set('o_dread', 0);
     this.tone(true); if (id === 'start') { this.phase('interview'); this.fadeRate = 0.7; const last = store.get('last', null); return this.talk.begin({ skip: last?.picks ? this.again(last) : null }); }
@@ -149,7 +154,7 @@ export class OfficeDirector {
     this.cast(); p.frozen = false; this.slipRead = MEM.slip && n0(id) === 1; p.hasTorch = p.torchOn = true; this.fear.start(); const n = n0(id); this.returned = n; for (let i = 1; i <= n; i++) this.fear.stage(i, true); this.mix(n); this.setPower(n + 1, true); this.post(); for (let i = 0; i < n; i++) { this.took(THINGS[i]); W.tray?.give?.(THINGS[i]); }
     if (n > 0) W.doors.archive.locked = false; if (n > 1) this.haveKey = n > 2; const signed = n > 2 && (id === 'exit' || saved?.signed); if (signed) this.openLast(true);
     if (id === 'floor') p.teleport({ x: 21.15, z: 18.3, yaw: 0 }); else if (id === 'exit') p.teleport({ x: 26.7, z: 16.1, yaw: -Math.PI / 2 }); else p.teleport([{ x: 19.9, z: 3.4, yaw: Math.PI }, { x: 24.6, z: 5.8, yaw: Math.PI / 2 }, { x: 20.6, z: 12.5, yaw: Math.PI / 2 }, { x: 15.4, z: 5.8, yaw: -Math.PI / 2 }][MEM.deaths % 4]);      // it does not go on quite where it began the last time
-    this.phase(id === 'exit' ? 's3' : id); this.step = n < 3 ? 'fetch' : 'leave'; this.H = null; if (id === 'exit') this.enterExit(true); else if (n > 2 && !signed) this.at(2, () => this.haunt.sign()); else { this.errand(); if (n || MEM.deaths) this.plan(MEM.deaths ? 6 : 0); else this.meet(); if (this.slipRead) this.lampOver14(); }
+    this.anyHunt = false; this.liftT = null; this.phase(id === 'exit' ? 's3' : id); this.step = n < 3 ? 'fetch' : 'leave'; this.H = null; if (id === 'exit') this.enterExit(true); else if (n > 2 && !signed) this.at(2, () => this.haunt.sign()); else { this.errand(); this.liftT = G.t; if (n || MEM.deaths) this.plan(MEM.deaths ? 6 : 0); else this.meet(); if (this.slipRead) this.lampOver14(); }
   }
   // the answers of the last time. The same fear until it has been faced; then the next one on the list
   again(last) { const won = store.get('faced', []); let left = FEARS.filter(f => !won.includes(f)); if (!left.length) left = FEARS; const s = decide(last.picks, last.extra).scores, o = order(s).filter(f => left.includes(f)), main = this.want || o[0]; return { main, second: order(s).find(f => f !== main), scores: s, picks: last.picks, answers: last.answers || written(last.picks), notes: last.notes || [], looks: last.looks || 0, kept: true }; }
@@ -183,11 +188,19 @@ export class OfficeDirector {
   // After the blackout the torch is the light of this game: two lamps in three are dead, the rest burn low, and the camera may not turn its gain up to make a grey day of what is left (tone). In calm mode it all stays as bright as it was
   get calm() { return !!this.G.settings.calm; }
   get bright() { return this.calm ? 1 : [1, 0.6, 0.5, 0.42, 0.36][this.power]; }
-  setPower(n, now) { this.power = n; const lost = (this.calm ? [0, 0.3, 0.5, 0.7, 0.88] : [0, 0.62, 0.7, 0.8, 0.9])[n]; for (const l of this.W.lamps) { const o = (l.n * 0.618 + MEM.lamp) % 1; l.lost = o < lost; l.weak = !l.lost && o < lost + 0.16 && n > 0; l.out = false; } this.tone(true); this.idle(); if (this.owned()) return; for (const z in this.zones) if (this.zones[z].on) this.burn(z, true, now); this.lead(); }
+  setPower(n, now) { this.power = n; const lost = (this.calm ? [0, 0.3, 0.5, 0.7, 0.88] : [0, 0.62, 0.7, 0.8, 0.9])[n]; for (const l of this.W.lamps) { const o = (l.n * 0.618 + MEM.lamp) % 1; l.lost = o < lost; l.weak = !l.lost && n > 0 && (o < lost + 0.16 || !this.calm && HALL.includes(l.zone)); l.out = false; } this.tone(true); this.idle(); if (this.owned()) return; for (const z in this.zones) if (this.zones[z].on) this.burn(z, true, now); this.lead(); }
   // what comes in from outside, and how far the camera opens. A fear that has its hands on either keeps it. top: see METER in render.js, log2 of the gain
   tone(now) {
     const p = this.won ? 0 : this.power, k = this.calm ? 1 : [1, 0.42, 0.34, 0.28, 0.24][p], f = this.fear, W = this.W; this.G.pipe.top = this.calm || !p ? 99 : TOP[p] + (this.p.torchOn ? 0 : 1.6);
     if (f?.active && (f.amb || f.fogged || f.facing || f.state === 'hunt' || f.state === 'grab') && !now || this.owned()) return; if (Math.abs(W.amb.hemi - k) > 0.004) W.setAmbient({ hemi: k, env: k, moon: Math.sqrt(k) });
+  }
+  // The one point light there is hangs in the nearest sign, and seven or five metres of it made every corridor as light as day. The sign keeps half a metre of ceiling: the walls (0.9 m off) are the torch's.
+  // Whoever has taken the light for itself (lampOwner; deep only remembers what it was) says its own distance. Every frame, after props.js has moved it
+  // And the torch draws in: a pool that you aim, not a room that is lit. Most of the weak light round the pool is taken out of its lens (drawn), and half of what a wall gives back
+  shade() {
+    { const t = this.p.torch, dark = !this.calm && !this.won && this.power > 0 && !['interview', 'out', 'menu'].includes(this.G.phase), a = dark ? POOL : 1.05; if (Math.abs(t.angle - a) > 1e-3) { t.angle = a; const L = t.userData.lens ||= [t.map, drawn(t.map)]; t.map = L[+dark]; } if (dark) this.p.fill.intensity *= 0.5; }
+    const l = this.W.lampLight, taken = this.W.lampOwner || [this.fear, this.second].some(f => f?.name === 'deep' && f.lampWas); if (taken) { this.short = false; return; } const p = l.position, green = p.y > 2 && l.color.g > 0.9, on = green && !this.calm && !this.won && this.power > 0 && !['interview', 'out', 'menu'].includes(this.G.phase);
+    if (on) { l.distance = SIGN; if (p.y < 2.28) p.y = 2.3; this.short = true; } else if (this.short) { this.short = false; if (green) { l.distance = 5; p.y = 2.23; } }
   }
   // some screens have not noticed. They show the way through the office better than its lamps do
   idle() {
@@ -197,21 +210,26 @@ export class OfficeDirector {
   // one lamp a long way ahead is not dead yet, and it is where you have to go
   lead() {
     const was = this.guide; let to = null; if (!this.calm && this.power && !this.owned() && !this.won && !this.dead) { const d = this.step, n = this.returned; to = d === 'return' ? P.TRAY.at : d === 'fetch' ? n === 0 ? [20.5, 0, 9] : n === 1 ? (this.slipRead ? null : [12.5, 0, 17]) : this.haveKey ? [17.5, 0, 16.2] : [3, 0, 15.5] : d === 'leave' ? [22.7, 0, 16.4] : d === 'sign' ? this.haunt.goalAt() : null; }
-    const l = to && this.W.lamps.filter(q => q.zone !== 'exit').reduce((a, b) => (Math.hypot(b.x - to[0], b.z - to[2]) < Math.hypot(a.x - to[0], a.z - to[2]) ? b : a)); if (was === l) return; this.guide = l || null; if (was && !this.owned()) this.burn(was.zone, this.zones[was.zone].on); if (l) { l.out = false; this.W.light(l.n, 0.55, { rate: 3, flicker: 0.14 }); }
+    const l = to && this.W.lamps.filter(q => q.zone !== 'exit').reduce((a, b) => (Math.hypot(b.x - to[0], b.z - to[2]) < Math.hypot(a.x - to[0], a.z - to[2]) ? b : a)); if (was === l) return; this.guide = l || null; if (was && !this.owned()) this.burn(was.zone, this.zones[was.zone].on); if (l) { l.out = false; this.W.light(l.n, 0.55, { rate: 3, flicker: HALL.includes(l.zone) ? 0.6 : 0.14 }); }
   }
   // before it is let loose the lamps round you go, the far ones first. And where it walks they go as well
   dim(q, r, gap = 0.55) {
     if (this.calm || this.owned()) return; const L = this.W.lamps.filter(l => l.zone !== 'exit' && !l.dead && !l.out && l.goal > 0 && l.n !== this.keepOn && this.zones[l.zone]?.hold !== true && this.keepLit !== l.zone && Math.hypot(l.x - q.x, l.z - q.z) < r).sort((a, b) => Math.hypot(b.x - q.x, b.z - q.z) - Math.hypot(a.x - q.x, a.z - q.z)); L.forEach((l, i) => { l.out = true; this.at(i * gap, () => { if (this.owned()) return; this.W.light(l.n, 0, { rate: 34 }); this.sound('panel_off', { pos: V(l.x, l.y, l.z), gain: 0.8 }); }); }); return L.length;
   }
-  undim() { let n = 0; for (const l of this.W.lamps) if (l.out) { l.out = false; n++; } if (!n || this.owned()) return; for (const z in this.zones) if (this.zones[z].on) this.burn(z, true); if (this.guide) this.W.light(this.guide.n, 0.55, { rate: 3, flicker: 0.14 }); }
+  undim() { let n = 0; for (const l of this.W.lamps) if (l.out) { l.out = false; n++; } if (!n || this.owned()) return; for (const z in this.zones) if (this.zones[z].on) this.burn(z, true); if (this.guide) this.W.light(this.guide.n, 0.55, { rate: 3, flicker: HALL.includes(this.guide.zone) ? 0.6 : 0.14 }); }
   owned() { return !!this.fear?.active && (this.fear.name === 'dark' && this.fear.level > 0 || !!this.fear.ownsLamps); }
-  burn(z, on, now) { this.zones[z].on = on; const r = now ? 99 : on ? 14 : 20, k = on ? this.bright : 0, ok = l => l.zone === z && l !== this.guide, off = l => l.lost || l.out; this.W.light(l => ok(l) && !off(l) && !l.weak, k, { rate: r }); this.W.light(l => ok(l) && !off(l) && l.weak, k * 0.8, { rate: r, flicker: on ? 0.45 : 0 }); this.W.light(l => ok(l) && off(l), 0, { rate: r }); }
+  burn(z, on, now) { this.zones[z].on = on; const r = now ? 99 : on ? 14 : 20, k = on ? this.bright : 0, ok = l => l.zone === z && l !== this.guide, off = l => l.lost || l.out || l.shy; this.W.light(l => ok(l) && !off(l) && !l.weak, k, { rate: r }); this.W.light(l => ok(l) && !off(l) && l.weak, !this.calm && this.power && HALL.includes(z) ? k * 0.45 : k * 0.8, { rate: r, flicker: !on ? 0 : !this.calm && HALL.includes(z) ? 0.86 : 0.45 }); this.W.light(l => ok(l) && off(l), 0, { rate: r }); }
+  // In the narrow places no lamp burns over you. It goes when you come within six metres and tries again behind you: what is lit is always somewhere else
+  shy() {
+    if (this.calm || !this.power || this.won || this.owned()) { for (const l of this.W.lamps) l.shy = false; return; }
+    for (const l of this.W.lamps) { if (!HALL.includes(l.zone) || l === this.guide) { l.shy = false; continue; } const d = this.far(l), was = l.shy; l.shy = d < (was ? 8 : 6); if (l.shy && l.goal) this.W.light(l.n, 0, { rate: 5 }); else if (was && !l.shy && !l.lost && !l.out && this.zones[l.zone].on) this.W.light(l.n, this.bright * 0.45, { rate: 2, flicker: 0.86 }); }
+  }
   works(z) { return this.W.lamps.some(l => l.zone === z && !l.lost); }
   wake(z, quiet) { const Z = this.zones[z]; if (!Z || z === 'exit') return; Z.t = this.G.t; if (Z.on || this.owned()) return; const w = this.works(z), l = this.W.lamps.find(q => q.zone === z && (!w || !q.lost)); this.burn(z, true); if (quiet) return; if (w) this.sound('panel_on', { pos: V(l.x, l.y, l.z), gain: 0.6 }); else if (!(Z.dud > this.G.t)) { Z.dud = this.G.t + 40; this.sound('panel_die', { pos: V(l.x, l.y, l.z), gain: 0.5 }); } }
   sleepZone(z) { if (z === 'sw' && this.keepOn !== undefined) { this.burn(z, false); this.W.light(this.keepOn, 0.9, { rate: 14 }); return; } const l = this.W.lamps.find(q => q.zone === z && !q.lost); this.burn(z, false); if (l) this.sound('panel_off', { pos: V(l.x, l.y, l.z), gain: 0.45 }); }
   sensors(dt) {
     if (this.owned() || ['interview', 'out'].includes(this.G.phase)) return; const t = this.G.t, p = this.p, hold = [34, 24, 18, 13, 9][this.power];
-    if ((this.toneT = (this.toneT || 0) - dt) < 0) { this.toneT = 0.5; this.tone(); this.lead(); if (this.fear?.active && this.fear.state === 'hunt' && !this.fear.unseen && !this.fear.facing) this.dim(this.fear.pos, 3.8, 0.1); }
+    if ((this.toneT = (this.toneT || 0) - dt) < 0) { this.toneT = 0.5; this.tone(); this.lead(); if (this.fear?.active && this.fear.state === 'hunt' && !this.fear.unseen && !this.fear.facing) this.dim(this.fear.pos, 3.8, 0.1); } this.shade();
     if (p.moving > 0.12) this.wake(P.zoneAt(p.pos.x, p.pos.z)); const f = this.fear, q = f?.pos; if (f?.active && f.state === 'hunt' && !f.unseen) { const o = this._o ||= { x: q.x, z: q.z }, v = Math.hypot(q.x - o.x, q.z - o.z) / Math.max(dt, 1e-3); o.x = q.x; o.z = q.z; if (this.calm && v > 0.3 && v < 12) { const z = P.zoneAt(q.x, q.z); if (z) this.wake(z); } }      // calm mode: it moves too, and the lamps do not ask who
     for (const z in this.zones) if (this.zones[z].on && t - this.zones[z].t > hold && z !== 'exit' && !this.zones[z].hold) this.sleepZone(z);
   }
@@ -258,20 +276,20 @@ export class OfficeDirector {
     this.at(4.5, () => { if (n === 1) { const d = W.doors.archive; d.locked = false; this.sound('door_handle', { pos: V(d.x, 1, d.z), gain: 1.6 }); } else if (n === 2) this.sound('door_office_close', { pos: V(3, 1, 14), gain: 1.4 }); if (n > 2) this.haunt.sign(); else { this.step = 'fetch'; this.errand(); this.plan(); } this.keep('s' + n); });
   }
   // that was all, and you may go. But by the lifts there is still only a wall, until something has been past there (due: see stepPace)
-  free() { this.step = 'leave'; this.G.ui.kit(''); this.errand(); this.keep('s3', { signed: true }); if (!this.past || this.hunted) { this.due = true; this.turn([['quiet', 7], ['hunt', 0.62, 45], ['quiet', 20]], true); return; } this.due = false; this.openLast(); this.plan(); }
+  free() { this.step = 'leave'; this.G.ui.kit(''); this.errand(); this.keep('s3', { signed: true }); if (!this.past || this.hunted) { this.due = 0.01; this.turn([['quiet', 4], ['hunt', 0.62, 45], ['quiet', 20]], true); return; } this.due = 0; this.openLast(); this.plan(); }
   errand() {
     const n = this.returned, id = THINGS[n]; if (this.carrying) { this.goal('Give it back.', 'The tray, in the interview room.'); this.G.ui.kit(`<b>${NAME[this.carrying]}</b>`); return; } this.G.ui.kit('');
     if (id) this.goal(`${NAME[id]}.`, id === 'file' && this.slipRead ? 'Desk 14 has it. It stands behind yours.' : id === 'card' && !this.haveKey ? 'Server room. The key hangs in the kitchen.' : PLACE[id]); else this.goal('You may go.', 'By the lifts.'); this.lead();
   }
   // the paper by the lifts, the paper over the tray, the sign beside the last door
   post() {
-    const w = this.words, n = this.returned, R = this.result; this.notice.write('NOTICE TO STAFF', w.rule, { small: ['', 'Return before you leave:', '1  name plate', '2  file', '3  key card'], foot: 'Tray: interview room. Form 7-C' }).show(n > 0 || !!this.carrying, w.rule.join(' ') + (this.fear.name === 'tight' ? ` ${key('Space')}` : ''), 5.5);
+    const w = this.words, n = this.returned, R = this.result; this.notice.write('NOTICE TO STAFF', w.rule, { small: ['', 'Return before you leave:', '1  name plate', '2  file', '3  key card'], foot: 'Tray: interview room. Form 7-C' }).show(n > 0 || !!this.carrying, w.rule.join(' ') + (this.fear.name === 'tight' ? ` ${key('Space')}` : ''), 5.5, 'rule:' + this.fear.name);
     const A = this.about().slice(0, 5); const two = n > 1, w2 = this.words2;
-    if (two) this.tally.write(`RETURNED: ${n} OF 3. PLEASE ALSO NOTE`, w2.rule, { size: 46, small: ['', ...fold(w.know, 34), ...A.slice(0, 2).flatMap(l => fold(l, 34))], foot: 'Kept for seven years' }).show(true, w2.rule.join(' ') + (this.second.name === 'tight' ? ` ${key('Space')}` : ''), 5.5);
+    if (two) this.tally.write(`RETURNED: ${n} OF 3. PLEASE ALSO NOTE`, w2.rule, { size: 46, small: ['', ...fold(w.know, 34), ...A.slice(0, 2).flatMap(l => fold(l, 34))], foot: 'Kept for seven years' }).show(true, w2.rule.join(' ') + (this.second.name === 'tight' ? ` ${key('Space')}` : ''), 5.5, 'rule:' + this.second.name);
     else this.tally.write('YOUR INTERVIEW', [`Returned: ${n} of 3`], { size: 40, small: [...A.flatMap(l => fold(l, 34)), '', ...(n ? fold(w.know, 34) : [])], foot: 'Kept for seven years' }).show(true, n ? w.know : A[0] || '', 4.5);
     this.slip.write('OUT', ['Desk 14'], { size: 62, small: ['Lent this evening'] }).show(!this.W.items.file?.taken && n < 2, ''); this.list.visible = n > 1;
     if (this.fear.name === 'tight') this.sign.m.position.y = this.sign.at.y = 1.12;          // the ceiling comes down as far as the door, and would hang in front of it
-    this.sign.write('', w.face, { size: 58 }).show(n > 2, w.face.join(' ') + (w.hint ? ` ${w.hint}` : ''), 5);
+    this.sign.write('', w.face, { size: 58 }).show(n > 2, w.face.join(' ') + (w.hint ? ` ${w.hint}` : ''), 5, 'face:' + this.fear.name);
   }
   // what there is to say about you, all of it true
   about() {
@@ -291,7 +309,7 @@ export class OfficeDirector {
     if (R.s === 'open' && p.pos.z > 19.42) { R.s = 'down'; R.t = 0; this.goal(''); const J = this.haunt.draw.late, at = (s, fn) => this.at(s + J, fn); this.haunt.down(J); this.at(0.9, () => this.liftDoor(0)); this.at(3, () => { this.sound('lift_groan', { gain: 0.9 }); this.p.kick(0.012, 0, 0.004); }); this.at(6.2, () => { const b = G.beams.claim('lift'); if (b) b.flicker = 0.9; });
       // all the lamps of the building, and the one in here
       at(8.2, () => { this.sound('breaker', { gain: 1.2 }); this.W.doors.lift1.light?.(0); const b = G.beams.claim('lift'); if (b) { b.flicker = 0; b.set(0, 40); } G.beams.free('lift'); p.kick(0.05, 0.01, 0.02); G.fx.shake = 0.5; G.audio.hush(4); for (const z in this.zones) this.burn(z, false, true); this.setPower(1, true); this.post(); this.clock += HM(0, 3, 12); });
-      at(10.2, () => { this.goal('', ''); if (!p.torchOn) G.ui.goal(key('F') + 'torch'); }); at(12.6, () => { this.sound('lift_groan', { gain: 0.7, rate: 0.85 }); p.kick(0.01, 0, 0); }); at(14.6, () => this.sound('lift_ding', { gain: 0.9 })); at(15.4, () => { this.W.doors.lift1.set(1, 0.6); this.sound('lift_doors', { gain: 1 }); this.wake('lobby'); this.phaseT = 0; }); at(16.5, () => { if (!p.torchOn) { p.torchOn = true; this.sound('torch_click', { gain: 0.5 }); } this.step = 'fetch'; R.s = 'back'; this.mark('lift again'); this.goal('The same floor.'); this.meet(); this.at(5, () => { this.errand(); this.keep('floor'); }); }); }
+      at(10.2, () => { this.goal('', ''); if (!p.torchOn) G.ui.goal(key('F') + 'torch'); }); at(12.6, () => { this.sound('lift_groan', { gain: 0.7, rate: 0.85 }); p.kick(0.01, 0, 0); }); at(14.6, () => this.sound('lift_ding', { gain: 0.9 })); at(15.4, () => { this.W.doors.lift1.set(1, 0.6); this.sound('lift_doors', { gain: 1 }); this.wake('lobby'); this.phaseT = 0; }); at(16.5, () => { if (!p.torchOn) { p.torchOn = true; this.sound('torch_click', { gain: 0.5 }); } this.step = 'fetch'; R.s = 'back'; this.mark('lift again'); this.anyHunt = false; this.liftT = G.t; this.goal('The same floor.'); this.meet(); this.at(5, () => { this.errand(); this.keep('floor'); }); }); }
     if (R.s === 'back' && p.pos.z < 18.4) { this.ride = null; this.at(1.5, () => { this.sound('lift_doors', { pos: V(21.15, 1.2, 19), gain: 1 }); this.W.doors.lift1.set(0, 0.6); }); }
   }
   // You come back with the last thing, and the interview room is taken. A light, a low voice, a locked door. You wait your turn in the passage. Then it opens, and there is nobody in there
@@ -315,20 +333,26 @@ export class OfficeDirector {
     if (list.length > 1) { list = list.map(([k, x, m]) => (k === 'quiet' ? [k, x * rnd(0.75, 1.35)] : [k, x, m])); const i = list.findIndex(q => q[0] === 'hunt'); if (i > 0 && list[i - 1][0] === 'quiet' && this.returned && Math.random() < 0.3) list.splice(i, 0, ['omen', 0.7], ['quiet', rnd(6, 12)]); }
     const h = this.H; const go = this.hunted && (!h.met || on && h.t < 16); if (go) list = [['hunt', h.now[1], h.met ? 18 : 30], ['quiet', 9], ...list.slice(1)]; this.H = { list, i: -1, t: 0, now: null, round: 0 }; this.stepPace(); if (go) this.H.met = h.met; }
   get hunted() { return this.H?.now?.[0] === 'hunt' && this.fear.state === 'hunt'; }
-  stepPace() { const H = this.H; H.i++; H.t = 0; H.gone = 0; H.warned = H.dimmed = H.long = false; H.both = this.returned > 2 && Math.random() < 0.3; H.met = 0; if (H.i >= H.list.length) { H.i = 0; H.round++; } H.now = H.list[H.i]; const [k, x] = H.now, f = this.fear; if (k === 'hunt') { H.p = clamp(x * this.mercy + H.round * 0.08, 0.1, 1); f.hunt(H.p); this.mark(`hunt ${H.p.toFixed(2)}`); } else { if (f.state === 'hunt') { f.calm(); this.mark('calm'); } this.undim(); if (this.returned > 2 && H.i > 0 && H.list[H.i - 1][0] === 'hunt') { this.past = true; if (this.due) { this.due = false; this.at(3, () => this.free()); } } } }
+  stepPace() { const H = this.H; H.i++; H.t = 0; H.gone = 0; H.warned = H.dimmed = H.long = false; H.both = this.returned > 2 && Math.random() < 0.3; H.met = 0; if (H.i >= H.list.length) { H.i = 0; H.round++; } H.now = H.list[H.i]; const [k, x] = H.now, f = this.fear; if (k === 'hunt') { this.anyHunt = true; H.again = 0; H.p = clamp(x * this.mercy + H.round * 0.08, 0.1, 1); f.hunt(H.p); this.mark(`hunt ${H.p.toFixed(2)}`); } else { if (f.state === 'hunt') { f.calm(); this.mark('calm'); } this.undim(); if (this.returned > 2 && H.i > 0 && H.list[H.i - 1][0] === 'hunt') { this.past = true; if (this.due) { this.due = 0; this.at(1.5, () => this.free()); } } } }
+  // Nobody stands before a wall for long. Once it has been met, or after twenty seconds, the door is there, and then the thing is still about: you have to get to it
+  wall(dt) { if (!this.due || this.dead) return; this.due += dt; const H = this.H; if (this.due > 19 || this.hunted && H.met && H.t > H.met + 3 && this.due > 8) { this.due = 0; this.past = true; this.openLast(); this.mark('the door by the lifts'); } }
   pace(dt) {
     const H = this.H, f = this.fear; { const two = this.second, n = H?.list[H.i + 1], soon = H?.now?.[0] === 'quiet' && n?.[0] === 'hunt' && H.now[1] * (2 - this.mercy) - H.t < 10; two.clash = clash(f?.name, two.name); two.hold = !!f && !f.facing && !!two.guest && (f.state === 'hunt' || soon) && (two.clash || !H?.both); } if (!H || !f?.active || f.facing || this.dead) return; const safe = this.here('hr') && this.returned < 3 && f.name !== 'none', [k, x, max] = H.now; H.t += dt;
-    if (k === 'quiet') { const ends = x * (2 - this.mercy), next = H.list[H.i + 1]; if (next?.[0] === 'hunt' && !this.haunt.busy) { if (this.returned > 1 && H.t > ends - 7 && !H.warned) { H.warned = true; if (this.haunt.warn(7)) H.t = ends - 7; } if (H.t > ends - 3.5 && !H.dimmed && !safe) { H.dimmed = true; if (this.dim(this.p.pos, 9.5)) this.mark('the lamps go'); } } const f0 = next?.[0] === 'hunt' && f.group.visible && this.far(f.pos) < 4.2 && H.t < ends + 15; if (H.t > ends && !f0 && !(safe && H.t < x + 14) && !(this.haunt.busy && H.t < ends + 30)) this.stepPace(); }
+    // the first hunt of the night does not wait for errands: half a minute after the lift, whatever has been carried where, it is on its way
+    if (!this.anyHunt && k !== 'hunt' && !H.pushed && this.step !== 'wait' && this.liftT !== null && this.G.t - this.liftT > 30) { const h = H.list.slice(H.i).find(q => q[0] === 'hunt') || ['hunt', 0.32, 34]; this.H = { list: [['quiet', 4.5 / (2 - this.mercy)], h, ['quiet', 17], ['omen', 0.6]], i: -1, t: 0, now: null, round: 0, pushed: true }; this.stepPace(); return; }
+    if (k === 'quiet') { const ends = x * (2 - this.mercy), next = H.list[H.i + 1]; if (next?.[0] === 'hunt' && !this.haunt.busy) { if (this.returned > 1 && H.t > ends - 7 && !H.warned) { H.warned = true; if (this.haunt.warn(7)) H.t = ends - 7; } if (H.t > ends - 3.5 && !H.dimmed && !safe) { H.dimmed = true; if (this.dim(this.p.pos, 9.5)) this.mark('the lamps go'); } } const f0 = next?.[0] === 'hunt' && f.group.visible && this.far(f.pos) < 4.2 && H.t < ends + 15; if (H.t > ends && !f0 && (H.pushed || !(safe && H.t < x + 14) && !(this.haunt.busy && H.t < ends + 30))) this.stepPace(); }
     else if (k === 'omen') { if ((H.ask = (H.ask || 0) - dt) <= 0) { H.ask = 1.2; if (f.omen(x)) { this.mark('omen'); this.beatT = Math.max(this.beatT, 9); this.stepPace(); } } if (H.t > 14) this.stepPace(); }
-    else { if (f.state !== 'hunt') H.gone += dt; else H.gone = 0; if (!H.met && f.state === 'hunt' && this.met(f)) { this.mark('met'); H.met = H.t; } if (this.owe && (H.met && H.t > Math.max(H.met + 3, H.owed + 2.5, 10) || H.t > H.owed + 22 || H.gone > 3)) { const go = this.owe; this.stepPace(); go(); return; } if (this.owe) return; if (H.gone > 3 || H.t > max + (H.met ? 0 : 18) || H.met && (safe && H.t > Math.max(8, H.met + 2) || H.t > max)) { this.stepPace(); } else if (H.t > 14 && !H.met && (H.near = (H.near || 0) + dt) > 5) { H.near = 0; H.p = Math.min(0.9, H.p + 0.12); f.hunt(H.p); } else if (H.t > 14 && (H.more = (H.more || 0) + dt) > 6) { H.more = 0; H.p = Math.min(1, H.p + 0.04 * this.mercy); f.hunt(H.p); } }
+    else { if (f.state !== 'hunt') H.gone += dt; else H.gone = 0; if (!H.met && f.state === 'hunt' && this.met(f)) { this.mark('met'); H.met = H.t; } if (this.owe && (H.met && H.t > Math.max(H.met + 3, H.owed + 2.5, 10) || H.t > H.owed + 22 || H.gone > 3)) { const go = this.owe; this.stepPace(); go(); return; } if (this.owe) { if (!H.met && H.t > H.owed + 7) this.tries(H); return; } if (H.gone > 1.5 && !H.met && H.t < max && H.again < 2) { H.again++; H.gone = 0; f.hunt(H.p); return; } if (H.gone > 3 || H.t > max + (H.met ? 0 : 18) || H.met && (safe && H.t > Math.max(8, H.met + 2) || H.t > max)) { this.stepPace(); } else if (H.t > 14 && !H.met && (H.near = (H.near || 0) + dt) > 5) { H.near = 0; H.p = Math.min(0.9, H.p + 0.12); f.hunt(H.p); } else if (H.t > 14 && (H.more = (H.more || 0) + dt) > 6) { H.more = 0; H.p = Math.min(1, H.p + 0.04 * this.mercy); f.hunt(H.p); } }
   }
   // seen, or near. Of the one that calls it is enough to have been called
   met(f) { if (f.name === 'call' && f.call && this.H.t > 4) return true; const q = f.pos, d = this.far(q); return f.group.visible && Number.isFinite(d) && (d < 4.2 || d < 13 && f.seen(q.x, clamp(f.head?.y || 1.2, 0.3, 2.4), q.z) > 0.2); }
+  // you stand at the tray and it has not found you: it has found the door. That is a meeting as well, and then it goes
+  tries(H) { const d = this.W.doors.hr, q = V(d.x, 1, d.z); H.met = H.t; if (!this.here('hr')) return; this.mark('met at the door'); this.sound('door_handle', { pos: q, gain: 1.2 }); this.at(1.4, () => this.sound('door_handle', { pos: q, gain: 1.4, rate: 0.9 })); if (d.twist && d.k < 0.05) for (const t0 of [0, 1.4]) for (let i = 0; i <= 16; i++) this.at(t0 + i / 30, () => d.twist(Math.sin(i / 16 * Math.PI))); this.dim(q, 5, 0.2); }
   // The first meeting of the night comes before any rule can be read, and it is harmless: it shows itself for some seconds and is gone. It has not been started yet, so somebody has to keep it moving
   meet() { this.first = { t: 0, on: 0, try: 0 }; this.fear.reset(); }
   meeting(dt, t) {
     const F = this.first, f = this.fear; F.t += dt; if (!F.on && F.t > 2.5 && this.p.pos.z < 18.2 && (F.try -= dt) < 0) { F.try = 0.4; let ok = false; try { ok = f.cameo(0.8); } catch (e) { console.warn('cameo', f.name, e); } if (ok) { F.on = F.t; this.mark('first meeting'); this.dim(this.p.pos, 7, 0.35); } }
-    if (F.on && !f.active && f.group.visible) f.update(dt, t, this.G); const age = F.on ? F.t - F.on : 0; if (F.on ? age < 10 && (age < 4 || f.group.visible || f.active) : F.t < 24) return;
+    if (F.on && !f.active && f.group.visible) f.update(dt, t, this.G); const age = F.on ? F.t - F.on : 0; if (F.on ? age < 10 && (age < 4 || f.group.visible || f.active) : F.t < 15) return;
     this.first = null; f.reset(); f.start(); this.undim(); if (!F.on) { f.omen(1); this.mark('no place to meet'); } if (!this.H) this.plan(); else if (this.H.now[0] === 'quiet') this.H.t += 6;
   }
   get calmNow() { const H = this.H; return !!H && H.now[0] === 'quiet' && H.t > 2.5 && H.now[1] - H.t > 2.5 && this.fear.state !== 'hunt'; }
@@ -339,6 +363,12 @@ export class OfficeDirector {
   beats(dt) {
     if (this.dead || this.haunt.busy || !['floor', 's1', 's2', 's3'].includes(this.G.phase) || this.step === 'home' || this.ride) return; this.beatT -= dt; if (this.beatT > 0 || !this.calmNow) return; this.beatT = 2; const seen = store.get('seen', []), L = DECK.filter(b => !this.used.has(b.id) && b.in.includes(this.G.phase) && b.when(this)); if (!L.length) return; const fresh = L.filter(b => !seen.includes(b.id)), b = pick(fresh.length ? fresh : L);
     if (b.go(this) === false) return; this.used.add(b.id); this.mark('beat ' + b.id); this.beatT = rnd(15, 24); store.set('seen', [...(fresh.length ? seen : []), b.id].slice(-DECK.length));
+  }
+  // Twenty seconds without anything, and one small thing says that the floor is not empty: from somewhere you are not looking, never the same twice until all have been. While it hunts, only the lamp nearest to it speaks, and that is true
+  signs() {
+    if (this.dead || this.first || this.ride || this.step === 'home' || !['floor', 's1', 's2', 's3'].includes(this.G.phase) || this.fear?.facing || this.fear?.state === 'grab' || this.G.t - this.eventT < (this.signT ||= rnd(16, 21))) return;
+    if (this.hunted && this.fear.group.visible && !this.owned()) { const f = this.fear.pos, l = this.W.lamps.filter(q => q.zone !== 'exit').reduce((a, b) => (Math.hypot(b.x - f.x, b.z - f.z) < Math.hypot(a.x - f.x, a.z - f.z) ? b : a)); this.signT = 0; this.sound('panel_die', { pos: V(l.x, l.y, l.z), gain: 0.7 }); this.mark('small lamp'); return; }
+    const S = this.small ||= new Set(), L = SMALL.filter(q => !S.has(q[0]) && q[1](this)); if (!L.length) { if (S.size) S.clear(); return; } const q = pick(L); S.add(q[0]); this.signT = 0; q[2](this); this.mark('small ' + q[0]);
   }
   ring() { this.phone = 24; const own = this.W.phones?.find(p => p.n === P.MINE); if (own) { own.ring(24); this.ringing = own; return; } const q = V(this.desk.x + 0.3, 0.8, this.desk.z - 0.5); const go = () => { if (this.phone > 0 && !this.dead) { this.ringing = this.sound('phone_ring', { pos: q, gain: 1.3 }); this.at(3.4, go); } }; go(); }
   pickUp() { this.phone = 0; this.ringing?.stop?.(); this.sound('phone_pick', { gain: 0.9 }); const a = this.result.answers.filter(x => x.say), one = pick(a); this.G.audio.hush(7); this.at(1.8, () => this.say(`“${esc(one.say)}.”`, 3)); this.at(1.8, () => this.G.audio.near('o_line', { gain: 0.8, side: 1 })); this.at(5, () => this.say('It is your own voice.', 2.6)); this.mark('answered the phone'); }
@@ -383,7 +413,7 @@ export class OfficeDirector {
   }
   // ---------- the end ----------
   die(f) {
-    if (this.dead || this.won || this.step === 'go') return; const { G } = this; this.dead = 'grab'; this.mark('caught by ' + f?.name); this.queue = []; this.p.frozen = true; this.phone = 0; this.ringing?.stop?.(); G.ui.prompt(''); G.ui.say('', 0); this.goal(''); G.ui.kit('');
+    if (this.dead || this.won || this.step === 'go') return; const { G } = this; this.dead = 'grab'; MEM.caught++; this.mark('caught by ' + f?.name); this.queue = []; this.p.frozen = true; this.phone = 0; this.ringing?.stop?.(); G.ui.prompt(''); G.ui.say('', 0); this.goal(''); G.ui.kit('');
     this.at(1.72, () => { this.torn = G.settings.calm ? 0.2 : 1; this.sound('static', { gain: 0.6 }); }); this.at(2, () => { G.fx.fade = this.fadeTo = 1; this.fadeRate = 99; }); this.at(2.8, () => this.card(false));
   }
   stamp() { const s = Math.floor(this.clock) % 86400, p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; }
@@ -393,22 +423,42 @@ export class OfficeDirector {
     // a fear may have several things to say about it (caught.text as a list). None is said twice in a night
     const fresh = L => { const l = [L].flat().filter(x => x && !MEM.said.has(x)), x = l.length ? pick(l) : ''; if (x) MEM.said.add(x); return x; };
     const last = G.phase === 'exit';                            // in there the rule is the other way round, so what the fear says about being caught does not fit: `You stood still`, to somebody who walked
-    G.ui.end({ win: false, time: `Recording ends ${this.stamp()}`, head: last ? 'Almost out' : i.caught.head && i.caught.head !== 'Caught' ? i.caught.head : 'Not returned', text: [fresh(last ? EXIT : i.caught.text) || fresh(AGAIN), MEM.deaths ? '' : last ? i.face : i.rule].filter(Boolean).join('\n') });
+    G.ui.end({ win: false, time: `Recording ends ${this.stamp()}`, head: last ? 'Almost out' : i.caught.head && i.caught.head !== 'Caught' ? i.caught.head : 'Not returned', text: [fresh(last ? EXIT : i.caught.text) || fresh(AGAIN), !this.teach((last ? 'face:' : 'rule:') + this.fear.name) ? '' : last ? i.face : i.rule].filter(Boolean).join('\n') });
   }
 
   // ---------- every frame ----------
-  read(dt) { const e = this.p.eye; for (const q of this.papers) { if (!q.m.visible || !q.say) continue; const d = q.at.distanceTo(e), ok = d < 2.9 && this.dot(q.at.x, q.at.y, q.at.z) > 0.9 && q.out.dot(V(e.x - q.at.x, 0, e.z - q.at.z)) > 0; q.look = ok ? q.look + dt : 0; if (q.look > 0.35 && this.G.t > q.next && this.step !== 'go') { q.next = this.G.t + 25; this.say(q.say, q.secs); this.mark('read'); } } }
+  read(dt) { const e = this.p.eye; for (const q of this.papers) { if (!q.m.visible || !q.say) continue; const d = q.at.distanceTo(e), ok = d < 2.9 && this.dot(q.at.x, q.at.y, q.at.z) > 0.9 && q.out.dot(V(e.x - q.at.x, 0, e.z - q.at.z)) > 0; q.look = ok ? q.look + dt : 0; if (q.look > 0.35 && this.G.t > q.next && this.step !== 'go') { q.next = this.G.t + 25; if (this.teach(q.key || q.say)) { this.say(q.say, q.secs); this.mark('read'); } } } }
   update(dt, t) {
     const { G } = this, { player: p, fx, audio } = G, I = this.talk; this.clock += dt; this.phaseT = (this.phaseT || 0) + dt; this.run(); if (G.phase === 'out' && this.epilogue && this.won) { I.look(dt); I.sit(1); if (I.dirty || I.typed < I.full) { I.typed = Math.min(I.full, I.typed + dt * 22); I.dirty = true; I.paint(); } if (this.fadeRate < 20) I.light(1); }
     if (I.on) I.update(dt, t); if (this.rise > 0) { this.rise -= dt / 1.7; I.look(dt); I.sit(Math.max(0, this.rise)); if (this.rise <= 0) { p.frozen = false; I.on = false; I.wall = 7; I.mode = 'say'; } }
-    if (this.fear?.active && !this.dead && !this.won) { if (p.noise > 0.3) this.fear.hear(p.pos, p.noise); this.pace(dt); this.beats(dt); this.chairs(dt); } if (this.first && !this.dead) this.meeting(dt, t); if (G.phase !== 'interview') this.haunt.update(dt, t); if (this.guestT > 0) { this.guestT -= dt; const s = this.second; if (!s.active && s.group.visible) s.update(dt, t, G); if (this.guestT <= 0 && !this.mixed) s.reset(); } if (this.fear && !this.won) this.blend.update(dt, t);
-    if (this.phone > 0) this.phone -= dt; this.glass(dt); this.sensors(dt); this.riding(dt); this.occupied(dt); if (G.phase !== 'interview' && G.phase !== 'out') { this.use(); this.read(dt); }
+    if (this.fear?.active && !this.dead && !this.won) { if (p.noise > 0.3) this.fear.hear(p.pos, p.noise); this.pace(dt); this.beats(dt); this.signs(); this.wall(dt); this.chairs(dt); } if (this.first && !this.dead) this.meeting(dt, t); if (G.phase !== 'interview') this.haunt.update(dt, t); if (this.guestT > 0) { this.guestT -= dt; const s = this.second; if (!s.active && s.group.visible) s.update(dt, t, G); if (this.guestT <= 0 && !this.mixed) s.reset(); } if (this.fear && !this.won) this.blend.update(dt, t);
+    if (this.phone > 0) this.phone -= dt; this.glass(dt); this.sensors(dt); this.riding(dt); this.occupied(dt); this.shy(); this.shade(); if (G.phase !== 'interview' && G.phase !== 'out') { this.use(); this.read(dt); }
     if (G.phase === 's3' && !this.dead && p.pos.x > 27 && p.pos.z > 15) this.enterExit(); if (G.phase === 'exit' && !this.dead) this.lastCorridor(dt);
     if (G.phase === 'floor' && this.step === 'home' && this.phaseT > 45 && !this.hinted) { this.hinted = true; this.goal('Go home.', 'Out to the corridor, then left.'); }
     // the picture. The fears may ask for more of it than this: only what is ours is set here
     if (fx.fade !== this.fadeTo) fx.fade = this.fadeTo > fx.fade ? Math.min(this.fadeTo, fx.fade + dt * this.fadeRate) : Math.max(this.fadeTo, fx.fade - dt * this.fadeRate); if (this.fault > 0) { this.fault = Math.max(0, this.fault - dt * 3); fx.glitch = this.fault * (G.settings.calm ? 0.12 : 0.4); } if (this.torn) { fx.static = this.torn; fx.glitch = this.torn; } if (fx.shake > 0 && fx.shake === this.shook) fx.shake = Math.max(0, fx.shake - dt * 1.6); this.shook = fx.shake;      // a jolt dies away. Whoever sets it anew in every frame keeps it
     const deep = G.phase === 'out' || G.phase === 'interview' ? 0 : [0.15, 0.3, 0.5, 0.7, 0.8][this.power]; this.hum = (this.hum || 0) + (deep - (this.hum || 0)) * dt * 0.3; audio.set('o_dread', this.hum); audio.set('o_room', this.won ? 0.7 : lerp(0.65, 0.25, this.power / 4));
   }
+}
+// what fills a pause: [name, could it be now, do it]. All of it soft, and all of it has a place
+const SMALL = [
+  ['chair', D => !!D.chairBehind(2.8, 11), D => { const c = D.chairBehind(2.8, 11); c.move(c.x, c.z, D.faceMe(c)); D.sound('chair_creak', { pos: V(c.x, 0.5, c.z), gain: 0.7 }); }],
+  ['handle', D => !!D.shut(4, 14), D => { const d = D.shut(4, 14); D.sound('door_handle', { pos: V(d.x, 1, d.z), gain: 0.7, rate: 0.85 }); if (d.twist) for (let i = 0; i <= 24; i++) D.at(i / 30, () => d.twist(Math.sin(i / 24 * Math.PI) * 0.7)); }],
+  // four steps, somewhere behind, and the last one is nearer than it should be
+  ['steps', D => !D.here('hr'), D => { [9, 8.2, 7.4, 5.2].forEach((r, i) => D.at(i * 0.62 + (i > 2 ? 0.9 : 0), () => D.sound('step_carpet', { pos: D.back(r), gain: 0.55 + i * 0.12 }))); }],
+  ['duct', () => true, D => { const q = D.back(4); D.sound('duct_thump', { pos: q.setY(2.7), gain: 0.6 }); }],
+  ['tile', () => true, D => { const q = D.back(3); D.sound('tile_shift', { pos: q.setY(2.5), gain: 0.6 }); }],
+  ['lift', D => D.here('corridor', 'lobby', 'archive', 'server', 'kitchen', 'passage'), D => D.sound('o_lift_far', { pos: V(21.2, 1, 19), gain: 0.9 })],
+  ['drawer', D => D.here('office', 'passage', 'corridor'), D => D.sound('drawer', { pos: D.back(7), gain: 0.55, rate: 0.8 })],
+  ['glass', D => D.here('office', 'kitchen', 'boss', 'archive'), D => { for (const t of [0, 0.5, 1.7]) D.at(t, () => D.sound('glass_tap', { pos: D.back(6).setY(1.5), gain: 0.5 })); }],
+  ['paper', D => D.here('office', 'archive', 'passage', 'boss', 'hr'), D => D.sound('paper', { pos: D.back(3.5), gain: 0.55, rate: 0.8 })],
+  ['lamp', D => !D.owned() && D.W.lamps.some(l => l.k > 0.1 && l.n !== D.keepOn), D => { const l = D.W.lamps.filter(q => q.k > 0.1 && q.n !== D.keepOn).sort((a, b) => D.far(a) - D.far(b))[0], g = l.goal; D.W.light(l.n, 0, { rate: 34 }); D.sound('panel_die', { pos: V(l.x, l.y, l.z), gain: 0.7 }); D.at(2.6, () => { if (!l.out && D.zones[l.zone]?.on && !D.owned()) D.W.light(l.n, g, { rate: 4, flicker: 0.5 }); }); }],
+];
+// the torch's own lens (cookie() in player.js) without its spill: in a corridor two metres wide that lit both walls from floor to ceiling, however you held it
+function drawn(map) {
+  const s = map.image, n = s.width, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(s, 0, 0); const d = g.getImageData(0, 0, n, n), D = d.data, T = Math.tan(1.05);
+  for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i += 4) { const th = Math.atan(Math.hypot((x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1) * T), q = clamp((th - 0.27) / 0.3, 0, 1), k = Math.pow(1 - (1 - SPILL) * q * q * (3 - 2 * q), 1 / 2.2); D[i] *= k; D[i + 1] *= k; D[i + 2] *= k; }
+  g.putImageData(d, 0, 0); const t = map.clone(); t.source = new THREE.Source(c); t.needsUpdate = true; return t;
 }
 // two rules that cannot be kept at once. While the first of them hunts, the second holds its tongue: see hush()
 const CLASH = 'small deep|small party|small hush|small doctor|small tight|party deep|party hush|party doctor|party tight|hound eyes|dark doctor'.split('|').map(p => p.split(' ')), clash = (a, b) => CLASH.some(p => p.includes(a) && p.includes(b));
