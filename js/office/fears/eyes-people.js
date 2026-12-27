@@ -8,7 +8,9 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (x, a = 0
 const Q4 = () => new THREE.Quaternion(), X = V(1, 0, 0), Y = V(0, 1, 0), SIDES = ['L', 'R'];
 export function load(out) {
   const o = out.eyes = {}, A = 'assets/office/eyes-people', tl = new THREE.TextureLoader();
-  return [async () => { o.meta = await (await fetch(A + '.json')).json(); }, async () => { o.buf = await new Response((await fetch(A + '.bin')).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }, async () => { const t = o.wool = await tl.loadAsync('assets/woods/guest-wool.webp'); t.anisotropy = 8; }];
+  let a, b; const both = [new Promise(r => { a = r; }), new Promise(r => { b = r; })];
+  // the bodies are put together while everything else still loads, one at a time, so that nothing stands still
+  return [async () => { await Promise.all(both); const L = []; for (let i = 0; i < MODELS.length; i++) { L.push(...geometries(o, [MODELS[i]])); await new Promise(r => setTimeout(r)); } o.models = L; }, async () => { o.meta = await (await fetch(A + '.json')).json(); a(); }, async () => { o.buf = await new Response((await fetch(A + '.bin')).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); b(); }, async () => { const t = o.wool = await tl.loadAsync('assets/woods/guest-wool.webp'); t.anisotropy = 8; }];
 }
 // ---------- who they are. A geometry for each of the first eight; the others wear the same in other colours ----------
 const TIE = ['placket', 'button', 'lanyard', 'pass', 'clip'], PASS = ['tie'];         // parts left out
@@ -43,9 +45,9 @@ function unpack(buf, [o, n, t, k, drop]) {
   if (drop < 0) { let hw = 0, i = 0; for (let r = 0; r < m; r++) for (let c = 0; c < k; c++) { const v = out[i++] = hw - at(r, c); if (v >= hw) hw = v + 1; } return out; }
   const f = 1 << drop; for (let c = 0; c < k; c++) { let v = 0; for (let r = 0; r < m; r++) { v += at(r, c); out[r * k + c] = v; } } if (drop) for (let i = 0; i < n; i++) out[i] *= f; return out;
 }
-function geometries({ meta, buf }) {
+function geometries({ meta, buf }, which = MODELS) {
   const raw = l => cache[l[0] + ' ' + l[1]] ||= unpack(buf, l), cache = {};
-  return MODELS.map(({ type, head, no = [] }) => {
+  return which.map(({ type, head, no = [] }) => {
     const t = meta.types[type], h = meta.hair[head], hd = meta.heads[h.sex], sh = h.shell || { n: 0 }, eyeN = EN * EM, n = t.n + hd.n + sh.n + 2 * eyeN, names = meta.sex[h.sex].bones.map(b => b[0]), HB = names.indexOf('head'), CB = names.indexOf('chest');
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), aux = new Float32Array(n * 3), info = new Uint8Array(n * 4), inf2 = new Uint8Array(n * 4), si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4), sit = new Float32Array(n * 3), sitN = new Float32Array(n * 3), open = new Float32Array(n * 3), shut = new Float32Array(n * 3), idx = [[], [], []];
     const P16 = (a, o) => { a = raw(a); for (let i = 0; i < a.length; i++) pos[o * 3 + i] = a[i] / 65535 * 3 - 1; }, D16 = (a, to, o, k = 0.5) => { a = raw(a); for (let i = 0; i < a.length; i++) to[o * 3 + i] = a[i] / 32767 * k; }, cp = (a, to, o) => to.set(raw(a), o * 4);
@@ -162,7 +164,7 @@ function hairMaterial(tex, U) {
 
 // ---------- a person ----------
 const E = (x, y, z) => Q4().setFromEuler(new THREE.Euler(x, y, z, 'YXZ')), _q = Q4(), _r = Q4(), _v = V(), _w = V(), _m = new THREE.Matrix4();
-export class Kit { constructor(o) { Object.assign(this, o); this.models = geometries(o); this.group = new THREE.Group(); } }
+export class Kit { constructor(o) { Object.assign(this, o); this.models = o.models || geometries(o); this.group = new THREE.Group(); } }
 export class Person {
   constructor(kit, i) {
     const w = this.who = WHO[i], M = this.model = kit.models[w.m], mat = clothMaterial(), U = this.u = mat.userData.u, h = MODELS[w.m].head; this.i = i; this.tall = i === 0;
