@@ -1,5 +1,6 @@
-// The exit interview: ten questions (and two more) on your own screen, and the floor behind you while you answer them.
-// From the fourth question on it frightens, quietly: three things a night, the last of them always in the black glass (SCARES, below).
+// The exit interview: five questions (and one more) on your own screen, and the floor behind you while you answer them.
+// Four of the ten in the pool are drawn for a night, always so that each of the thirteen fears can be the answer to one of them, and not those of the night before.
+// From the third question on it frightens, quietly: three things a night, the last of them always in the black glass (SCARES, below).
 // What you say decides what the night is made of (weights for thirteen fears), and so does how you say it: the answer you nearly gave,
 // looking over your shoulder, at the window or at the ceiling, holding your breath, how soon you wake the lamp when it goes out.
 //   const I = new Interview(G, director)   in the director's constructor: the glass of the screen is painted from here on, so its shader is ready
@@ -15,7 +16,7 @@ export const FEARS = ['dark', 'eyes', 'small', 'deep', 'tight', 'hound', 'party'
 
 // ---------- the form ----------
 // w: what an answer says about you. again: what the form makes of it afterwards. short: how the end card quotes the question
-// The questions are dry at first, then they come home with you, then they know where you are sitting. Every fear is in three or four of them, and never twice in one.
+// The questions are dry at first, then they come home with you, then they know where you are sitting. Every fear is in three or four of them, and never twice in one. Which of them are asked: form(), below.
 // slip: the same question once more, as it is put when it forgets that this is an office. The answers fit both
 export const QUESTIONS = [
   { id: 'light', ask: 'When do you turn on the light in a room?', short: 'The light', say: [['Before I go in', { dark: 3 }], ['When I have listened', { hush: 3 }], ['I count the furniture', { fake: 3 }], ['I leave it off', { eyes: 2, hound: 1 }]] },
@@ -33,12 +34,21 @@ export const QUESTIONS = [
 ];
 const REFUSE = { dark: 'A switch that does nothing', eyes: 'A room that goes quiet', small: 'A bed that moves', deep: 'A bath with no bottom', tight: 'A desk in a cupboard', hound: 'Steps that keep pace', party: 'A surprise party', doctor: 'An appointment', fake: 'A chair you do not know', call: 'A call from your own number', fall: 'A glass floor', double: 'Somebody in your coat', hush: 'A cough you must hold in' };
 const FIXED = QUESTIONS.filter(q => q.say);
-// how somebody who answers by throwing dice would score: each fear is judged against that, so none has a head start
-const BASE = Object.fromEntries(FEARS.map(f => { let m = 0, v = 0; for (const q of FIXED) { const w = q.say.map(a => a[1][f] || 0), a = w.reduce((s, x) => s + x, 0) / w.length; m += a; v += w.reduce((s, x) => s + (x - a) ** 2, 0) / w.length; } return [f, { m, sd: Math.sqrt(v) }]; }));
-const TILT = { doctor: 0.09, small: 0.05, party: 0.04, hound: 0.03, tight: 0.03 };        // the last few per cent, measured
-// picks: { light: 0, seat: 2, ..., refuse: 'deep' }. extra: what behaviour adds, in the same measure. A question not reached yet counts as an average answer
+// the form of one night: four from the pool, then the refusal, then desk 14, which was never announced. ids, in the order they are put
+export const ASKED = 5, POOL = ['light', 'seat', 'hair', 'swim', 'lift', 'tiles', 'three', 'home', 'name', 'hear'];
+const covers = ids => FEARS.every(f => ids.some(id => FIXED.find(q => q.id === id).say.some(a => (a[1][f] || 0) > 1)));
+const FORMS = []; for (let a = 0; a < 10; a++) for (let b = a + 1; b < 10; b++) for (let c = b + 1; c < 10; c++) for (let d = c + 1; d < 10; d++) { const l = [a, b, c, d].map(i => POOL[i]); if (covers([...l, 'desk'])) FORMS.push(l); }
+export function form(last = [], rnd = Math.random) { const same = l => l.filter(id => last.includes(id)).length, least = Math.max(1, Math.min(...FORMS.map(same))), l = FORMS.filter(x => same(x) <= least); return [...l[Math.floor(rnd() * l.length)], 'refuse', 'desk']; }
+// how somebody who answers by throwing dice would score on the same form: each fear is judged against that, so none has a head start
+const bases = new Map(), judged = picks => {
+  const k = picks.form ? picks.form.join() : 'all'; if (bases.has(k)) return bases.get(k); const qs = picks.form ? FIXED.filter(q => picks.form.includes(q.id)) : FIXED;
+  const B = Object.fromEntries(FEARS.map(f => { let m = 0, v = 0; for (const q of qs) { const w = q.say.map(a => a[1][f] || 0), a = w.reduce((s, x) => s + x, 0) / w.length; m += a; v += w.reduce((s, x) => s + (x - a) ** 2, 0) / w.length; } return [f, { m, sd: Math.sqrt(v) || 1 }]; })), r = { qs, B }; bases.set(k, r); return r;
+};
+// with so few questions many fears end level: a coin of tonight decides between them, kept with the answers, so that they mean the same the next time
+const coin = (toss, i) => { const x = Math.sin((toss + 1) * 127.1 + i * 311.7) * 43758.5453; return x - Math.floor(x); }, REFUSED = 1.6;
+// picks: { form: [...], toss, light: 0, seat: 2, ..., refuse: 'deep' }. extra: what behaviour adds, in the same measure. A question not reached yet counts as an average answer
 export function scores(picks, extra = {}) {
-  const s = {}; for (const f of FEARS) { let r = 0; for (const q of FIXED) { const i = picks[q.id]; r += i === undefined ? q.say.reduce((n, a) => n + (a[1][f] || 0), 0) / q.say.length : q.say[i][1][f] || 0; } s[f] = (r - BASE[f].m) / BASE[f].sd + (TILT[f] || 0) + (picks.refuse === f ? 1 : 0) + clamp(extra[f] || 0, 0, 0.9); } return s;
+  const s = {}, { qs, B } = judged(picks); for (const [n, f] of FEARS.entries()) { let r = 0; for (const q of qs) { const i = picks[q.id]; r += i === undefined ? q.say.reduce((k, a) => k + (a[1][f] || 0), 0) / q.say.length : q.say[i][1][f] || 0; } s[f] = (r - B[f].m) / B[f].sd + 0.12 * coin(picks.toss || 0, n) + (picks.refuse === f ? REFUSED : 0) + clamp(extra[f] || 0, 0, 0.9); } return s;
 }
 // The rows stand in another order every night, so that whoever always takes the first one does not get the same night for ever. What is kept is the answer, never its row
 export const shuffled = (list, rnd = Math.random) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -46,8 +56,8 @@ export const order = s => [...FEARS].sort((a, b) => s[b] - s[a]);
 export const offered = (picks, extra) => { const o = order(scores(picks, extra)).slice(0, 4); return FEARS.filter(f => o.includes(f)); };
 export function decide(picks, extra) { const s = scores(picks, extra), o = order(s); return { main: o[0], second: o[1], scores: s }; }
 // the answers of somebody who is afraid of just this: for the checkpoints that begin after the interview, and for the tests
-export function honest(f) { const picks = {}; for (const [n, q] of FIXED.entries()) { let b = (n + FEARS.indexOf(f) * 3) % q.say.length; q.say.forEach((a, i) => { if ((a[1][f] || 0) > (q.say[b][1][f] || 0)) b = i; }); picks[q.id] = b; } picks.refuse = f; return picks; }
-export const written = (picks, how = {}) => QUESTIONS.map(q => ({ id: q.id, short: q.short, ask: q.ask.replace('\n', ' '), say: q.refuse ? REFUSE[picks.refuse] : q.say[picks[q.id] ?? 0][0], secs: 5, first: null, ...how[q.id] }));
+export function honest(f, ids = form()) { const picks = { form: ids, toss: Math.random() }; for (const [n, q] of FIXED.entries()) { if (!ids.includes(q.id)) continue; let b = (n + FEARS.indexOf(f) * 3) % q.say.length; q.say.forEach((a, i) => { if ((a[1][f] || 0) > (q.say[b][1][f] || 0)) b = i; }); picks[q.id] = b; } picks.refuse = f; return picks; }
+export const written = (picks, how = {}) => (picks.form ? picks.form.map(id => QUESTIONS.find(q => q.id === id)) : QUESTIONS).map(q => ({ id: q.id, short: q.short, ask: q.ask.replace('\n', ' '), say: q.refuse ? REFUSE[picks.refuse] : q.say[picks[q.id] ?? 0][0], secs: 5, first: null, ...how[q.id] }));
 
 // what it says it has found, and never the word for it
 const FOUND = { dark: ['You leave a lamp on.', 'We have made a note of the switch.'], eyes: ['You felt that, on the back of your neck.', 'So did they.'], small: ['You are scratching your arm.', 'You have been for a while.'], deep: ['You like to see the bottom.', 'There will not be one.'], tight: ['You are breathing faster.', 'We counted.'],
@@ -55,26 +65,26 @@ const FOUND = { dark: ['You leave a lamp on.', 'We have made a note of the switc
   double: ['People say they saw you somewhere.', 'They did.'], hush: ['You close doors with both hands.', 'It heard you anyway.'] };
 
 // ---------- what frightens in here ----------
-// Three things a night at most, none before the fourth question, none of them loud, and none that was there the night before. Two of these, and then the black glass (GLASS).
-// at: the questions it can belong to. The floor behind you gets dark by itself the whole time, too slowly and quietly to be one of them
+// Three things a night at most, none before the third question, none of them loud, and none that was there the night before. Two of these, and then the black glass (GLASS).
+// at: the questions it can belong to, or any of them. The floor behind you gets dark by itself the whole time, too slowly and quietly to be one of them
 export const SCARES = {
-  rows: ['lift', 'tiles'],                              // the lamps behind you go out, row by row, nearer each time, and stop at yours
-  steps: ['lift', 'tiles'],                             // the lift comes. Somebody gets out, walks, and stands still
-  above: ['tiles'],                                     // a tile is lifted, and another one, nearer
+  rows: POOL,                                           // the lamps behind you go out, row by row, nearer each time, and stop at yours
+  steps: POOL,                                          // the lift comes. Somebody gets out, walks, and stands still
+  above: POOL,                                          // a tile is lifted, and another one, nearer
   slip: ['tiles', 'three', 'hear'],                     // the question is taken back and put again, about your home
-  hands: ['tiles', 'three', 'home'],                    // the question is being typed at desk 14
-  self: ['three', 'home', 'name'],                      // you think too long, and the answer is given for you
-  two: ['swim', 'lift', 'three'],                       // Present: 1. Present: 2
-  chair: ['three', 'home'],                             // desk 14 has turned round
+  hands: POOL,                                          // the question is being typed at desk 14
+  self: POOL,                                           // you think too long, and the answer is given for you
+  two: POOL,                                            // Present: 1. Present: 2
+  chair: POOL,                                          // desk 14 has turned round
   whisper: ['name'],                                    // first your name, then the question about it
   lamp: ['home', 'name', 'refuse'],                     // the lamp over you no longer believes that anybody is here
 };
 export const NOTICES = ['see', 'wait', 'quick', 'nearly', 'times', 'never', 'other'];        // what it has seen you do. One a night, in the place of one of the others
 export const GLASS = ['rise', 'nearer', 'beside', 'leaves'];
-const FIRST = 3, had = { get() { try { return JSON.parse(localStorage.getItem('vh.office.asked')) || []; } catch { return []; } }, set(v) { try { localStorage.setItem('vh.office.asked', JSON.stringify(v)); } catch { /* private mode */ } } };
-// last: what there was the last time. Two that do not meet in one question
-export function evening(last = [], rnd = Math.random) {
-  const left = shuffled(Object.keys(SCARES).filter(k => !last.includes(k)), rnd), plan = {}; for (const k of left) { if (Object.keys(plan).length > 1) break; const q = shuffled(SCARES[k], rnd).find(id => !plan[id]); if (q) plan[q] = k; }
+export const FIRST = 2; const kept = key => ({ get() { try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } }, set(v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode */ } } }), had = kept('vh.office.asked'), formWas = kept('vh.office.form');
+// ids: the form of tonight. last: what there was the last time. Two that do not meet in one question. The rare ones, which fit only a few questions, choose first half of the time
+export function evening(ids, last = [], rnd = Math.random) {
+  const late = ids.slice(FIRST, ASKED), few = rnd() < 0.5 ? 1 : 0, left = shuffled(Object.keys(SCARES).filter(k => !last.includes(k)), rnd).sort((a, b) => few * ((SCARES[a] === POOL) - (SCARES[b] === POOL))), plan = {}; for (const k of left) { if (Object.keys(plan).length > 1) break; const q = shuffled(SCARES[k], rnd).find(id => late.includes(id) && !plan[id]); if (q) plan[q] = k; }
   return { plan, glass: shuffled(GLASS.filter(k => !last.includes(k)), rnd)[0] };
 }
 // the answer it gives for you: the one you gave the last time, or else what it already thinks of you
@@ -88,7 +98,7 @@ const HOW = 'Look at an answer.<small><kbd>W</kbd> <kbd>S</kbd> will do too</sma
 
 export class Interview {
   constructor(G, director) {
-    Object.assign(this, { G, director, done: false, result: null, on: false, picks: {}, answers: {}, notes: [], extra: {}, n: -1, sel: -1, mode: 'idle', T: 0, typed: 0, lines: null, lean: 1, seatK: 0, glow: 0, glowTo: 0, byKey: 0, acts: [], back: { n: 0, was: false, secs: 0, quick: 0 }, seen: { window: 0, ceiling: 0 }, air: 0, busy: 0, skipT: 0, nap: null, dirty: true, power: 1, things: [], present: 1, title: '', eve: { plan: {}, glass: 'rise' }, off: new Set(), before: [], fast: 0 });
+    Object.assign(this, { G, director, done: false, result: null, on: false, picks: {}, answers: {}, notes: [], extra: {}, n: -1, sel: -1, mode: 'idle', T: 0, typed: 0, lines: null, lean: 1, seatK: 0, glow: 0, glowTo: 0, byKey: 0, acts: [], back: { n: 0, was: false, secs: 0, quick: 0 }, seen: { window: 0, ceiling: 0 }, air: 0, busy: 0, skipT: 0, nap: null, dirty: true, power: 1, things: [], present: 1, title: '', form: [], eve: { plan: {}, glass: 'rise' }, off: new Set(), before: [], fast: 0 });
     G.interview = this; const c = this.canvas = document.createElement('canvas'); c.width = CW; c.height = CH; this.g = c.getContext('2d'); const x = this.tex = new THREE.CanvasTexture(c); x.colorSpace = THREE.SRGBColorSpace; x.generateMipmaps = false; x.minFilter = x.magFilter = THREE.LinearFilter; x.anisotropy = 4;
     this.black(); this.hang();
   }
@@ -108,21 +118,21 @@ export class Interview {
 
   // ---------- begin ----------
   begin({ skip = null } = {}) {
-    const { G } = this, p = G.player, W = G.world; this.skip = skip; this.kept = skip?.picks || null; this.before = had.get(); this.eve = evening(this.before); this.off = new Set(['exit', 'boss', 'meeting', 'archive', 'server', 'toilets', 'kitchen', 'lobby']); p.teleport({ ...START, yaw: 0 }); p.frozen = true; p.hasTorch = p.torchOn = false; p.pitch = p.look.pitch = -0.13; this.seatK = 1; this.on = true; this.t0 = G.t;
+    const { G } = this, p = G.player, W = G.world; this.skip = skip; this.kept = skip?.picks || null; this.before = had.get(); this.form = form(formWas.get()); formWas.set(this.form.slice(0, 4)); this.picks = { form: this.form, toss: Math.random() }; this.eve = evening(this.form, this.before); this.off = new Set(['exit', 'boss', 'meeting', 'archive', 'server', 'toilets', 'kitchen', 'lobby']); p.teleport({ ...START, yaw: 0 }); p.frozen = true; p.hasTorch = p.torchOn = false; p.pitch = p.look.pitch = -0.13; this.seatK = 1; this.on = true; this.t0 = G.t;
     W.light('all', 1, { rate: 99 }); for (const z of ['exit', 'boss', 'meeting', 'archive', 'server', 'toilets', 'kitchen', 'lobby']) W.light(z, 0, { rate: 99 });
-    this.power = 1; this.say(['Exit interview'], { small: 'Form 7-B. Ten questions.', secs: skip ? 4.2 : 3.4, then: () => this.next() }); this.glowTo = 1; this.at(0.4, () => this.sound('beep_soft', { pos: this.eyeAt(), gain: 0.5 }));
+    this.power = 1; this.say(['Exit interview'], { small: 'Form 7-B. Five questions.', secs: skip ? 4.2 : 3.4, then: () => this.next() }); this.glowTo = 1; this.at(0.4, () => this.sound('beep_soft', { pos: this.eyeAt(), gain: 0.5 }));
   }
   eyeAt() { return V(SC.x, SC.y, SC.z + 0.05); }
   // ---------- words ----------
   say(lines, { small = '', secs = 2.6, then = null, plain = false } = {}) { this.mode = 'say'; this.lines = lines; this.small = small; this.T = 0; this.secs = secs; this.then = then; this.typed = 0; this.full = lines.join('\n').length; this.plain = plain; this.sel = -1; this.dirty = true; }
   show(lines, o = {}) { this.say(lines, { secs: 1e9, ...o }); this.glowTo = 1; }
   next() {
-    this.n++; const q = this.q = QUESTIONS[this.n]; if (!q) return this.finish(); this.text = q.ask; this.re = this.auto = null; this.title = this.hurry || ''; this.hurry = ''; this.typist = null;
+    this.n++; const q = this.q = QUESTIONS.find(x => x.id === this.form[this.n]); if (!q) return this.finish(); this.text = q.ask; this.re = this.auto = null; this.title = this.hurry || ''; this.hurry = ''; this.typist = null;
     this.options = shuffled(q.refuse ? offered(this.picks, this.behaviour()).map(f => [REFUSE[f], f]) : q.say); this.mode = 'ask'; this.open = false; this.T = 0; this.typed = 0; this.full = q.ask.length; this.sel = -1; this.first = null; this.hover = {}; this.moved = 0; this.tap = false; this.waited = 0; this.dirty = true; this.behind(q.id);
   }
   // ---------- what goes on behind you ----------
   behind(id) {
-    const E = this.eve, k = E.plan[id]; if (!Object.values(E.plan).includes('rows')) { if (id === 'swim') this.at(2, () => this.fade('corrW', 'corrE', 'corrL')); if (id === 'lift') this.at(2, () => this.fade('sw', 'passage')); if (id === 'tiles') this.at(2, () => this.fade('nw')); if (id === 'three') this.at(2, () => this.fade('se')); }
+    const E = this.eve, k = E.plan[id], z = [[], ['corrW', 'corrE', 'corrL'], ['sw', 'passage'], ['nw'], ['se']][this.n]; if (z?.length && !Object.values(E.plan).includes('rows')) this.at(2, () => this.fade(...z));
     if (id === 'hear') this.at(0.2, () => this.G.audio.hush?.(5)); if (k) { delete E.plan[id]; this.scare(k); }
   }
   scare(k) {
@@ -177,7 +187,7 @@ export class Interview {
     if (this.sel < 0 && hit('KeyE', 'Enter')) { this.byKey = 1; return this.pick(0); }      // chosen nothing yet: the first press takes hold of the first answer
     if (this.T > 0.3 && this.sel >= 0 && (g !== null || this.byKey > 0) && (hit('Enter', 'Mouse') || this.tapped(hit('KeyE')))) this.answer(this.sel);
     // nobody answers: somebody behind you grows impatient, and the way to answer is said again
-    if (this.T > 30 + this.waited * 45) { this.waited++; this.sound('chair_creak', { pos: this.d14(), gain: 0.3 }); if (this.n < 10) this.help(HOW); }
+    if (this.T > 30 + this.waited * 45) { this.waited++; this.sound('chair_creak', { pos: this.d14(), gain: 0.3 }); if (this.n < 4) this.help(HOW); }
   }
   // while the old answers are on offer E is also held down for them: then it answers when it is let go
   tapped(hit) { if (!this.skip) return hit; if (hit) this.tap = true; if (!this.tap || this.G.input.keys.has('KeyE')) return false; this.tap = false; return true; }
@@ -192,7 +202,7 @@ export class Interview {
   remark() {
     const a = this.answers[this.q.id], id = this.q.id, b = this.back.n, say = (k, l) => (this.thing(k, true) ? l : null); if (a.secs < 1.3) return null;      // whoever is in a hurry is not held up
     if (a.first) return id === 'refuse' ? say('other', ['It was the other one', 'you looked at first.']) : say('nearly', ['You nearly said:', `${a.first}.`]);
-    if (id === 'home' || id === 'name') return b > 1 ? say('times', ['You have looked behind you', b === 2 ? 'twice.' : `${b} times.`]) : b ? null : say('never', ['You have not looked', 'behind you.']); return null;
+    if (this.n === 3) return b > 1 ? say('times', ['You have looked behind you', b === 2 ? 'twice.' : `${b} times.`]) : b ? null : say('never', ['You have not looked', 'behind you.']); return null;
   }
   taken() {
     const q = this.q; if (this.told) { this.told = false; return this.say([this.kept?.[q.id] !== undefined ? 'As you said last time.' : 'You need not say it.'], { secs: 1.7, then: () => this.next() }); } if (q.id === 'desk') return this.mirror(); const r = this.remark(); if (r) this.say(r, { secs: 2.9, then: () => this.next() }); else this.next();
@@ -220,7 +230,7 @@ export class Interview {
   // up from the chair. The director takes it from here
   over() { this.mode = 'idle'; this.done = true; this.director.answered?.(this.result); }
   // the answers of the last time. The form is never surprised
-  jump() { const s = this.skip; this.skip = null; this.skipT = 0; this.acts = []; this.result = s; this.help(''); this.say(['We still have', 'your answers.'], { secs: 2.2, then: () => { for (const z of ['corrW', 'corrE', 'corrL', 'passage', 'sw', 'se', 'nw']) this.G.world.light(z, 0, { rate: 6 }); this.sound('panel_off', { pos: this.spot('se'), gain: 1 }); this.close(FOUND[s.main]); } }); }
+  jump() { const s = this.skip; formWas.set((s.picks.form || []).slice(0, 4)); this.skip = null; this.skipT = 0; this.acts = []; this.result = s; this.help(''); this.say(['We still have', 'your answers.'], { secs: 2.2, then: () => { for (const z of ['corrW', 'corrE', 'corrL', 'passage', 'sw', 'se', 'nw']) this.G.world.light(z, 0, { rate: 6 }); this.sound('panel_off', { pos: this.spot('se'), gain: 1 }); this.close(FOUND[s.main]); } }); }
 
   // the chair at desk 14: first turned half round, then out from the desk and looking at you
   turn14(k) { const c = this.G.world.chairs?.[14]; if (!c) return; const [x, z] = c.home, to = Math.atan2(START.x - x, START.z - z); if (k === 1) c.move(x, z, to + 0.9); else c.move(x + (START.x - x) * 0.09, z + (START.z - z) * 0.09, to); }
@@ -247,7 +257,7 @@ export class Interview {
   update(dt, t) {
     const { G } = this; if (!this.on) return; this.look(dt); this.watch(dt); this.sit(1); this.T += dt; for (const a of [...this.acts]) if (G.t >= a[0]) { this.acts.splice(this.acts.indexOf(a), 1); a[1](); } this.napping(dt);
     if (this.glow !== this.glowTo || this.mode === 'mirror') { const g = this.mode === 'mirror' ? 1 : this.glowTo; this.light(Math.abs(g - this.glow) < 0.01 ? g : damp(this.glow, g, 5, dt)); }
-    const type = rate => { if (this.typed < this.full) { const was = Math.floor(this.typed); this.typed = Math.min(this.full, this.typed + dt * rate); if (Math.floor(this.typed) !== was) { this.dirty = true; if (Math.floor(this.typed) % 3 === 0) this.sound('type', { pos: this.mode === 'ask' && this.typist || this.eyeAt(), gain: 0.16 + 0.02 * Math.max(0, this.n) }); } return false; } return true; };
+    const type = rate => { if (this.typed < this.full) { const was = Math.floor(this.typed); this.typed = Math.min(this.full, this.typed + dt * rate); if (Math.floor(this.typed) !== was) { this.dirty = true; if (Math.floor(this.typed) % 3 === 0) this.sound('type', { pos: this.mode === 'ask' && this.typist || this.eyeAt(), gain: 0.16 + 0.04 * Math.max(0, this.n) }); } return false; } return true; };
     if (this.mode === 'say') { const I = G.input.pressed, on = this.then && !this.skip && this.T > 0.4 && ['KeyE', 'Enter', 'Mouse'].some(k => I.has(k)); if (on) this.typed = this.full; if (type(26) || this.plain) if (on || this.T > this.secs + this.full / 26 - 0.6) { const f = this.then; this.then = null; if (f) f(); } }
     else if (this.mode === 'ask') { if (this.T < 0) { /* it waits until the whisper is over */ } else if (this.re) { this.rewriting(dt); this.askT = this.T; this.choosing(dt); } else if (type(this.q.id === 'desk' ? 11 : 30)) { this.askT = this.T - this.full / 30; if (!this.open) { this.open = true; this.dirty = true; this.T = 0; } this.askT = this.T; this.choosing(dt); } else this.open = false; }
     else if (this.mode === 'taken') { if (this.T > 0.55) this.taken(); }
@@ -264,7 +274,7 @@ export class Interview {
   wrapText(s, w) { const g = this.g, out = []; let l = ''; for (const x of s.split(' ')) { const n = l ? l + ' ' + x : x; if (g.measureText(n).width > w && l) { out.push(l); l = x; } else l = n; } out.push(l); return out; }
   paint() {
     this.dirty = false; const g = this.g; g.textBaseline = 'alphabetic'; g.fillStyle = PAPER; g.fillRect(0, 0, CW, CH);
-    g.fillStyle = '#3c4a4c'; g.fillRect(0, 0, CW, 58); g.fillStyle = '#dbe2de'; g.font = `600 30px ${FONT}`; g.fillText(this.mode !== 'say' && this.title || 'Exit interview', 36, 40); if (this.n >= 0 && this.q && this.mode !== 'say') { const s = `${this.n + 1} of 10`; g.fillText(s, CW - 36 - g.measureText(s).width, 40); if (this.present > 1) { g.fillRect(546, 7, 176, 44); g.fillStyle = '#26312f'; } g.fillText(`Present: ${this.present}`, 560, 40); }
+    g.fillStyle = '#3c4a4c'; g.fillRect(0, 0, CW, 58); g.fillStyle = '#dbe2de'; g.font = `600 30px ${FONT}`; g.fillText(this.mode !== 'say' && this.title || 'Exit interview', 36, 40); if (this.n >= 0 && this.q && this.mode !== 'say') { const s = `${this.n + 1} of ${ASKED}`; g.fillText(s, CW - 36 - g.measureText(s).width, 40); if (this.present > 1) { g.fillRect(546, 7, 176, 44); g.fillStyle = '#26312f'; } g.fillText(`Present: ${this.present}`, 560, 40); }
     g.fillStyle = INK; if (this.mode === 'say') {
       g.font = `600 76px ${FONT}`; const all = this.lines.join('\n').slice(0, Math.floor(this.typed)).split('\n'); all.forEach((l, i) => { let f = 76; g.font = `600 ${f}px ${FONT}`; while (g.measureText(this.lines[i]).width > CW - 90 && f > 44) g.font = `600 ${--f}px ${FONT}`; g.fillText(l, 48, 250 + i * 98 - (this.lines.length > 2 ? 60 : 0)); });
       if (this.small && this.typed >= this.full) { g.font = `400 44px ${FONT}`; g.fillStyle = '#3a4648'; g.fillText(this.small, 50, 250 + this.lines.length * 98); }
