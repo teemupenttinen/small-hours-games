@@ -11,3 +11,5 @@
 - doctor_tap: one-shot, 0.3 s. A rubber hammer on a knee: dull, felt more than heard. gain 1.
 - doctor_write: one-shot, 1.2 s, 3 variations. A ballpoint on paper over a hard board: one short word and a full stop. gain 0.8.
 - doctor_curtain: one-shot, 0.9 s, 3 variations. A heavy cotton curtain on metal rings, drawn along a rail; at gain 0.45, rate 1.1 it is somebody who brushes against it. gain 0.45 to 1.
+
+Round 2 uses no new names. The trolley during the examination is doctor_stop at rate 1.1 to 1.45; the stool that comes to you is chair_roll at rate 0.8; the visit of somebody else is doctor_bell, chair_roll, step_other, door_office_close, doctor_hm; the callipers and the lamp far off are doctor_mirror; the file is paper and doctor_write.
