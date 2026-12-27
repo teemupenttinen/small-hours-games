@@ -8,3 +8,5 @@
 - party_pop: one-shot, 0.5 s. A balloon bursts in the next room: a dry crack, the room answers, rubber ticks on the floor. gain 1
 - party_laugh: one-shot, 1.4 s. A laughing box inside plush: a mechanical giggle, slightly too slow, that breaks off. Used when it gives the player away to another fear. gain 1.2
 - party_hug: one-shot, 1.6 s, no place. Wet plush closes round the microphone: everything is dulled, stuffing creaks, a seam gives way stitch by stitch towards the end. gain 1.1
+- party_breath: one-shot, 2.2 s, 2 variations. Somebody inside a big plush head breathes in through a wet nose, waits, and breathes out through gauze, a hand's breadth from the ear. No voice. gain 0.9, rate 0.92 to 1.05. Played every 2.7 s in the long silence
+- party_speech: one-shot, 9 s. A speech at an office party, heard through a wall: one jovial man's voice without words, the rise before a joke, glasses. It breaks off in the middle. gain 1. Until it exists eyes_murmur is used
