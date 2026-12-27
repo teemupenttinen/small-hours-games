@@ -16,6 +16,8 @@ export const INFO = {
 };
 // places to stand, beside the chairs: [x, z, yaw]. Most of them look at a wall
 const STANDS = [[4.9, 13.1, 0], [15.6, 11.85, PI], [20.6, 13.08, 0], [9.4, 11.86, PI], [16.7, 0.5, PI / 2], [0.5, 5.5, -PI / 2], [16.6, 10.9, 0.6], [25.5, 14.1, PI / 2], [19.95, 18.4, -2.2], [5.5, 18.5, 0.8], [9.98, 18.5, -0.7], [15.95, 18.5, -0.6], [25.5, 0.55, 2.4], [17.6, 10.95, -0.7], [9.2, 18.5, 0.6]];
+// what they work on: a table, nearly all of it empty
+let page = null; const sheet = () => { if (page) return page; const c = document.createElement('canvas'); c.width = 256; c.height = 160; const g = c.getContext('2d'); g.fillStyle = '#c9d3d6'; g.fillRect(0, 0, 256, 160); g.fillStyle = '#5f7f8c'; g.fillRect(0, 0, 256, 11); g.fillStyle = '#9fadb1'; for (let x = 0; x < 256; x += 32) g.fillRect(x, 11, 1, 149); for (let y = 11; y < 160; y += 9) g.fillRect(0, y, 256, 1); g.fillStyle = '#3c4a50'; for (let i = 0; i < 26; i++) g.fillRect(5 + (i % 3) * 32, 15 + Math.floor(i / 3) * 9, 8 + i * 7 % 15, 3); page = new THREE.CanvasTexture(c); page.colorSpace = THREE.SRGBColorSpace; return page; };
 const ROWS = [[[31.0, 0]], [[33.4, -1], [33.6, 1]], [[35.9, 1], [36.0, -1]], [[38.3, -1], [38.2, 1]], [[40.2, 0]]], MIDZ = 16.1;
 
 export class Eyes extends Fear {
@@ -43,7 +45,7 @@ export class Eyes extends Fear {
   seat(p, s, head = 0) { this.leave(p); p.slot = s; s.by = p; if (s.c?.move) { if (!this.lent.has(s.c)) this.lent.set(s.c, [s.c.x, s.c.z, s.c.yaw]); s.c.move(s.x, s.z, s.yaw); } p.clear(); p.seatY = s.h - 0.475; p.put(s.x, s.z, s.yaw, s.seat ? 1 : 0); p.look = null; p.away = head; p.headDown = s.seat ? 0.10 : 0.16; p.g = 0; p.up = 0; p.aware = 0; p.snap(); this.box(p, true); this.screen(s, true); return p; }
   leave(p) { const s = p.slot; if (s) { s.by = null; this.screen(s, false); if (s.c && this.lent.has(s.c)) { s.c.move(...this.lent.get(s.c)); this.lent.delete(s.c); } } p.slot = null; this.box(p, false); }
   gone(p) { this.leave(p); p.clear(); p.g = p.up = 0; }
-  screen(s, on) { const m = s.desk !== undefined && this.world.monitors?.[s.desk]; if (!m?.on || s.desk === P.MINE && this.level < 3) return; if (on) { if (this.level >= 2 || this.guest) { if (!this.lit.has(m)) this.lit.set(m, { was: m.k || 0, k: 0, s }); } } else if (this.lit.has(m)) { m.on(this.lit.get(m).was); this.lit.delete(m); } }
+  screen(s, on) { const m = s.desk !== undefined && this.world.monitors?.[s.desk]; if (!m?.on || s.desk === P.MINE && this.level < 3) return; if (on) { if (this.level >= 2 || this.guest) { if (!this.lit.has(m)) { this.lit.set(m, { was: m.k || 0, k: 0, s }); m.show?.(sheet()); } } } else if (this.lit.has(m)) { m.on(this.lit.get(m).was).show?.(null); this.lit.delete(m); s.lamp = 0; } }
   // who is wanted where, in this stage
   wanted() {
     const S = this.slots || this.makeSlots(), p = this.G.player.pos, L = this.guest ? 0 : this.level, d = s => hyp(s.x - p.x, s.z - p.z); if (this.facing) return [];
@@ -79,7 +81,7 @@ export class Eyes extends Fear {
   second(k) { if (!(k > 0)) return this.reset(); if (this.active && !this.guest) return; if (!this.guest) { this.clean(); this.init(); this.settleT = 1; } super.second(k); this.state = 'guest'; }
   reset() { this.clean(); this.init(); super.reset(); }
   clean() {
-    const G = this.G; if (this.act?.fx && G) G.fx.glitch = 0; for (const p of this.people) { this.leave(p); p.clear(); p.g = p.up = 0; p.gazeAt = p.shift = null; p.hold = null; } for (const [m, l] of this.lit) m.on(l.was); this.lit.clear(); for (const [c, a] of this.lent) c.move(...a); this.lent.clear(); if (this.ownFx) this.noFx(); if (G) { for (const l of ['eyes_type', 'eyes_murmur', 'o_fear']) G.audio?.set?.(l, 0); G.beams?.free?.('eyes'); } if (this.exitLamps) { this.exitLamps = false; this.world.light('exit', 0, { rate: 99 }); }
+    const G = this.G; if (this.act?.fx && G) G.fx.glitch = 0; for (const p of this.people) { this.leave(p); p.clear(); p.g = p.up = 0; p.gazeAt = p.shift = null; p.hold = null; } for (const [m, l] of this.lit) { m.on(l.was); m.show?.(null); l.s.lamp = 0; } this.lit.clear(); for (const [c, a] of this.lent) c.move(...a); this.lent.clear(); if (this.ownFx) this.noFx(); if (G) { for (const l of ['eyes_type', 'eyes_murmur', 'o_fear']) G.audio?.set?.(l, 0); G.beams?.free?.('eyes'); } if (this.exitLamps) { this.exitLamps = false; this.world.light('exit', 0, { rate: 99 }); }
   }
   noFx() { const f = this.G.fx; f.dread = f.breath = f.shake = 0; this.ownFx = false; }
 
@@ -103,16 +105,18 @@ export class Eyes extends Fear {
       if (p.g > 0.2 && !(p.aware > G.t)) this.sound('eyes_turn', { pos: p.head, gain: 1.1 }); if (p.g > 0.2) p.aware = G.t + 2.6;
       // from the third thing on they all look up as you go by
       const pass = (L >= 3 || this.guest && d < 2.4) && d < (p.up ? 9 : 4.4) && !aware; if (pass && !p.passed) { p.passed = true; p.lag = G.t + rnd(0.15, 0.9); if (!this.many && L >= 3) { this.many = true; this.sound('eyes_many', { gain: 0.9 }); } else if (Math.random() < 0.45) this.sound('eyes_turn', { pos: p.head, gain: 0.6, rate: rnd(0.9, 1.1) }); } if (!pass && d > 6) p.passed = false;
-      const turn = aware || pass && G.t > p.lag; p.look = turn ? eye : null; p.follow = aware ? 4.5 : 2.0; p.turn = aware ? 2.15 : 1.9; p.stare = aware ? 0.35 + p.g * 0.5 : pass ? 0.3 : 0.15; p.glow = 0; p.typing = p.sit && !turn && this.silent <= 0 && s?.desk !== undefined ? 1 : 0;
+      const turn = aware || pass && G.t > p.lag; p.look = turn ? eye : null; p.follow = aware ? 4.5 : 2.0; p.turn = aware ? 2.15 : 1.9; p.stare = aware ? 0.35 + p.g * 0.5 : pass ? 0.3 : 0.15; p.glow = p.sit && s?.lamp || 0; p.typing = p.sit && !turn && this.silent <= 0 && s?.desk !== undefined ? 1 : 0;
       if ((hunt || this.guest) && p.g >= 0.62 && !p.creak && p.sit) { p.creak = true; this.sound('eyes_chair', { pos: p.head, gain: 1.1 }); } if (p.g < 0.2) p.creak = false;
       if ((hunt || this.guest) && p.g >= 1) { if (!p.up) { p.up = 1; p.upT = 0; } if (this.guest && this.hurtT < G.t) { this.hurtT = G.t + 8; p.g = 0.4; this.hurt(); } }
       if (p.up) { p.upT += dt; if (p.slot?.seat) { if (p.sit) { p.sit = 0; this.sound('eyes_stand', { pos: p.head, gain: 1.2 }); this.box(p, true); } if (s.c?.move && p.cur.sit > 0.02) { const q = 0.42 * (1 - p.cur.sit); s.c.move(s.x - Math.sin(s.yaw) * q, s.z - Math.cos(s.yaw) * q, s.yaw); } } else if (p.cur.hy && Math.abs(p.cur.hy) > 0.3 && d < 9) p.yaw += clamp(diff(this.yawTo(p, pl), p.yaw), -dt * 1.2, dt * 1.2); if (p.upT > 7 && p.g < 0.1 && !this.vis(p.x, p.z)) { p.up = 0; if (this.guest) { this.sel = this.sel?.filter(q => q !== s); this.gone(p); continue; } if (s) this.seat(p, s); } }
-      p.update(dt, d);
+      p.catch = this.shine(p, d); p.update(dt, d);
     }
     this.near = near;
     // their screens are the only light they need. Look at one of them and all of it stops
-    for (const [m, l] of this.lit) { const dark = this.silent > 0; l.k = damp(l.k, dark ? 0 : 0.62 + 0.05 * Math.sin(G.t * 0.7 + l.s.x), dark ? 9 : 1.4, dt); m.on(l.k); if (l.s.by) l.s.by.glow = l.k; }
+    for (const [m, l] of this.lit) { const dark = this.silent > 0; l.k = damp(l.k, dark ? 0 : 0.62 + 0.05 * Math.sin(G.t * 0.7 + l.s.x), dark ? 9 : 1.4, dt); m.on(l.k * 1.6); l.s.lamp = l.k; }
   }
+  // how much of a light there is to be seen in the eyes
+  shine(p, d) { return this.G.player.torchOn ? clamp(1.5 - d / 7) : clamp(0.25 + p.cur.glow * 0.5) * clamp(1.4 - d / 7); }
   yawTo(p, q) { return Math.atan2(q.x - p.x, q.z - p.z); }
   stepped(p, x, z) { const pl = this.G.player.pos, d = hyp(x - pl.x, z - pl.z); if (d > 24) return; const m = P.roomAt(x, z)?.step || 'carpet'; this.sound('step_' + m, { pos: { x, y: 0.05, z }, gain: (p.tall ? 1.5 : 1.0) * (m === 'carpet' ? 1.5 : 1), rate: p.tall ? 0.8 : 0.95 }); }
 
@@ -150,17 +154,17 @@ export class Eyes extends Fear {
     } else if (this.mode === 'off') { // he goes on
       if (!this.goal) { let b = null, bk = -99; for (const s of this.slots) { const l = hyp(s.x - pl.x, s.z - pl.z), a = hyp(s.x - p.x, s.z - p.z), kk = Math.min(l, 9) - a * 0.35 + rnd(0, 2) - (l < 4 ? 9 : 0); if (kk > bk) { const q = this.world.standNear(s.x, s.z, 1); if (q) { bk = kk; b = q; } } } this.goal = b || { x: p.x, z: p.z }; } p.look = this.T < 1.2 ? eye : null; const there = this.go(p, this.goal.x, this.goal.z, 1.15, dt, 0.3); if (there || this.T > 14 || this.T > 3 && !this.vis(p.x, p.z, 1.7) && d > 5) { if (!this.vis(p.x, p.z, 1.7) && d > 3) { this.gone(p); to(hunt ? 'wait' : 'home'); this.wait = lerp(9, 3.5, k); } else if (there) { p.stride(dt, 0); if (hunt && this.T > 9) to('walk'); } } }
     if (p.on && !p.slot && this.mode !== 'come') { const dx = p.x - pl.x, dz = p.z - pl.z, l = hyp(dx, dz) || 0.01, near = 0.66; if (l < near) { const q = this._p ||= { x: 0, y: 0, z: 0 }; q.x = p.x; q.z = p.z; this.world.move(q, dx / l * (near - l), dz / l * (near - l), 0.2); p.x = q.x; p.z = q.z; p.dirty = true; } }      // walk at him and he makes room, politely
-    p.update(dt, d); this.unseen = !p.on; this.fill(p, p.on && !p.slot && G.player.torchOn ? clamp((2.6 - d) / 1.2) * 0.8 : 0, dt);
+    p.catch = this.shine(p, d); p.update(dt, d); this.unseen = !p.on; this.fill(p, p.on && !p.slot && G.player.torchOn ? clamp((2.6 - d) / 1.2) * 0.8 : 0, dt);
   }
   // a shut door between you: he tries the handle, stands on the sill, looks in, and goes
   doorOf(pl) { const W = this.world, r = P.roomAt(pl.x, pl.z); let b = null, bd = 99; for (const d of Object.values(W.doors)) { if (d.kind !== 'door' || d.hidden || d.locked || d.k > 0.4 || ['last', 'out'].includes(d.id)) continue; const near = r && d.x > r.x0 - 0.2 && d.x < r.x1 + 0.2 && d.z > r.z0 - 0.2 && d.z < r.z1 + 0.2, l = hyp(d.x - pl.x, d.z - pl.z); if (near && l < bd) { bd = l; b = d; } } return b; }
   behindDoor(pl) { const d = this.doorOf(pl); if (!d) return; const s = d.axis === 'x' ? Math.sign(d.z - pl.z) : Math.sign(d.x - pl.x), x = d.x + (d.axis === 'x' ? 0 : s * 0.75), z = d.z + (d.axis === 'x' ? s * 0.75 : 0); if (!this.world.standNear(x, z, 0.5)) return; const p = this.tall; this.leave(p); p.clear(); p.put(x, z, this.yawTo({ x, z }, d)); p.snap(); this.mode = 'walk'; this.T = 0; this.way = null; this.goal = null; this.sound('step_lino', { pos: { x, y: 0, z }, gain: 1.4 }); }
   atDoor(p, pl, dt) { const d = this.doorOf(pl); p.stride(dt, 0); if (!d) { if (this.T > 3) { this.mode = 'off'; this.T = 0; this.goal = null; } return p.update(dt, 5); } if (hyp(d.x - p.x, d.z - p.z) > 1.4) { const s = d.axis === 'x' ? Math.sign(p.z - d.z) || 1 : Math.sign(p.x - d.x) || 1, x = d.x + (d.axis === 'x' ? 0 : s * 0.7), z = d.z + (d.axis === 'x' ? s * 0.7 : 0); this.way = null; this.go(p, x, z, 1.1, dt); if (this.noWay && this.T > 2) this.behindDoor(pl); } else if (!this.handle || this.handle < this.G.t - 6) { this.handle = this.G.t; this.sound('door_handle', { pos: V(d.x, 1, d.z), gain: 1.5 }); } else if (this.G.t - this.handle > 1.9) { d.set(1, 0.7); this.sound('door_office_open', { pos: V(d.x, 1, d.z), gain: 1.2, rate: 0.85 }); this.handle = this.G.t - 7; this.way = null; } p.update(dt, 3); }
 
-  // what your torch throws back into a face that is too near for the torch itself, so that there is something to be seen in it
+  // A face that is near is half seen: a weak light from beside and behind it draws one edge, and your torch, which is too low for it, is only in the eyes
   fill(p, k, dt) {
-    const G = this.G, B = G.beams; if (!p || !(k > 0.01)) { if (this.filled) { this.filled = false; B?.free?.('eyes'); } return; } const b = B?.claim?.('eyes'); if (!b) return; this.filled = true; const c = G.camera.position, h = p.head, l = hyp(h.x - c.x, h.z - c.z) || 1; b.flicker = 0;
-    b.aim([c.x - (h.z - c.z) / l * 0.12, c.y - 0.28, c.z + (h.x - c.x) / l * 0.12], [h.x, h.y - 0.05, h.z], { angle: 0.42, color: 0xfff0dc, power: 2.6, distance: 5, decay: 1.2, penumbra: 1 }); b.set(k, 5);
+    const G = this.G, B = G.beams; if (!p || !(k > 0.01)) { if (this.filled) { this.filled = false; B?.free?.('eyes'); } return; } const b = B?.claim?.('eyes'); if (!b) return; if (this.filled !== p) { this.filled = p; this.from = this.world.blocked(p.head.x, 1.6, p.head.z, p.head.x + (p.head.z - G.camera.position.z), 1.6, p.head.z - (p.head.x - G.camera.position.x), 'sight') ? -1 : 1; } const c = G.camera.position, h = p.head, l = hyp(h.x - c.x, h.z - c.z) || 1, dx = (h.x - c.x) / l, dz = (h.z - c.z) / l, s = this.from; b.flicker = 0;
+    b.aim([h.x + dz * s * 0.40 + dx * 0.13, h.y + 0.20, h.z - dx * s * 0.40 + dz * 0.13], [h.x, h.y - 0.04, h.z], { angle: 0.6, color: 0xdfe8ea, power: 1.3, distance: 3, decay: 1.4, penumbra: 1 }); b.set(k, 5);
   }
 
   // ---------- small signs ----------
@@ -211,7 +215,7 @@ export class Eyes extends Fear {
         p.dT += dt; const T = p.dT, s = p.side || (p.z < MIDZ ? -1 : 1), wz = MIDZ + s * 0.62; p.stare = 0; p.reach = 0; p.tear = Math.max(0, p.tear - dt * 0.1); p.blink = T < 0.45 ? 1 : T > 0.9 && T < 1.15 ? 1 : 0; p.bow = 0; p.headDown = T > 0.4 ? 0.25 : 0; p.away = 0; if (T < 1.3) { p.shift = T > 0.4 ? [s * 0.5, -0.2] : null; if (T < 0.4) p.look = eye; p.away = T > 0.5 ? clamp(diff(s > 0 ? 0 : PI, p.yaw), -1.1, 1.1) : 0; p.stride(dt, 0); } else { p.shift = null; const a = diff(s > 0 ? 0 : PI, p.yaw); p.yaw += clamp(a, -1.6 * dt, 1.6 * dt); p.away = clamp(a, -1, 1); const dz = wz - p.z; if (Math.abs(dz) > 0.01) { p.z += clamp(dz, -0.55 * dt, 0.55 * dt); p.stride(dt, 0.35); } else p.stride(dt, 0); if (this.look2 > 0 && this.faced < 1) { p.look = eye; p.turn = 2.3; p.away = 0; p.follow = 2.2; p.stare = 0.4; } }
         this.box(p, true); p.dirty = true;
       } else if (ri > this.row) { p.stride(dt, 0); p.away = 0; }
-      sum += p.done >= 1 ? 1 : p.q * 0.9; p.update(dt, d);
+      sum += p.done >= 1 ? 1 : p.q * 0.9; p.catch = Math.max(0.35, this.shine(p, d)); p.update(dt, d);
     }));
     if (this.state === 'grab') return; if (this.look2 > 0) this.look2 -= dt; this.faced = R.every(r => r.every(p => p.done >= 1)) ? 1 : Math.min(0.99, sum / n); if (this.faced >= 1 && !this.over) { this.over = true; this.look2 = 0; this.G.audio?.hush?.(3); for (let i = 0; i < 5; i++) this.panel(i, 0.75); } this.tense = damp(this.tense || 0, this.faced >= 1 ? 0 : tense, 3, dt);
     { const q = held || left[0], d = q ? hyp(q.x - pl.x, q.z - pl.z) : 9; this.fill(q, q ? clamp((3 - d) / 1.4) * (q === this.tall ? 0.75 : 0.6) : 0, dt); }
@@ -225,10 +229,10 @@ export class Eyes extends Fear {
       const f = V(); C.getWorldDirection(f); let dx = p.x - pl.x, dz = p.z - pl.z, l = hyp(dx, dz); if (!p.on || l < 0.05 || l > 2.2) { dx = f.x; dz = f.z; l = hyp(dx, dz) || 1; } dx /= l; dz /= l; this.cam = { p: C.position.clone(), q: C.quaternion.clone(), dx, dz }; this.sound('o_gone', { gain: 1 }); G.audio?.hush?.(0.9); p.g = 0; this.leave(p); const x = pl.x + dx * 0.72, z = pl.z + dz * 0.72; if (!p.on) p.put(x, z, 0); p.sit = 0; p.cur.sit = 0; p.on = true; this.box(p, false);
       // the others have come to see
       const O = this.people.filter(q => q !== p).sort((a, b) => (b.on ? 1 : 0) - (a.on ? 1 : 0)); let k = 0; for (const [a, r] of [[0.42, 1.75], [-0.5, 1.6], [0.12, 2.3], [-0.2, 2.75], [0.62, 2.6]]) { const X = pl.x + (dx * Math.cos(a) - dz * Math.sin(a)) * r, Z = pl.z + (dz * Math.cos(a) + dx * Math.sin(a)) * r; if (!this.world.canStand(X, Z) || this.world.blocked(pl.x, 1.4, pl.z, X, 1.4, Z, 'solid')) continue; const q = O[k++]; this.leave(q); q.clear(); q.put(X, Z, Math.atan2(pl.x - X, pl.z - Z)); q.crowd = true; q.look = C.position.clone(); q.stare = 0.8; q.snap(); } }
-    const c = this.cam, s = a => clamp(a) ** 2 * (3 - 2 * clamp(a)), x = pl.x + c.dx * 0.74, z = pl.z + c.dz * 0.74; p.x = damp(p.x, x, 14, dt); p.z = damp(p.z, z, 14, dt); p.yaw = Math.atan2(-c.dx, -c.dz); p.pace = 0; const eye = this._e ||= V(); eye.copy(c.p); p.look = p.gazeAt = p.hold = eye; p.away = 0; p.follow = 14; p.turn = 1; p.reach = ss(0.05, 0.5, T); const hgt = (c.p.y - 1.52) ; p.bow = clamp(0.42 - hgt * 0.9, 0.1, 1); p.stare = 0.4 + 1.25 * ss(0.45, 1.45, T); p.pupil = lerp(0.12, 0.40, ss(0.75, 1.5, T)); p.blink = 0; p.tremble = calm ? 0 : 0.35 * ss(0.9, 1.5, T); p.update(dt, 0.5); p.lod = 0; for (const q of this.people) if (q.crowd) { q.look = eye; q.stare = 1; q.update(dt, 2); }
+    const c = this.cam, s = a => clamp(a) ** 2 * (3 - 2 * clamp(a)), x = pl.x + c.dx * 0.74, z = pl.z + c.dz * 0.74; p.x = damp(p.x, x, 14, dt); p.z = damp(p.z, z, 14, dt); p.yaw = Math.atan2(-c.dx, -c.dz); p.pace = 0; const eye = this._e ||= V(); eye.copy(c.p); p.look = p.gazeAt = p.hold = eye; p.away = 0; p.follow = 14; p.turn = 1; p.reach = ss(0.05, 0.5, T); const hgt = (c.p.y - 1.52) ; p.bow = clamp(0.42 - hgt * 0.9, 0.1, 1); p.stare = 0.4 + 1.25 * ss(0.45, 1.45, T); p.pupil = lerp(0.12, 0.40, ss(0.75, 1.5, T)); p.blink = 0; p.tremble = calm ? 0 : 0.35 * ss(0.9, 1.5, T); p.catch = 0.9; p.update(dt, 0.5); p.lod = 0; for (const q of this.people) if (q.crowd) { q.look = eye; q.stare = 1; q.update(dt, 2); }
     // your head is turned, and held, and pulled up to his
     const h = p.head, k = s(T / 0.34), to = V().copy(h).addScaledVector(p.front, lerp(0.50, 0.215, s((T - 0.25) / 1.25))); C.position.lerpVectors(c.p, to, s((T - 0.08) / 0.5)); const m = this._m ||= new THREE.Matrix4(), q = this._q ||= new THREE.Quaternion(); m.lookAt(C.position, _h.copy(h).setY(h.y - lerp(0.028, 0, s((T - 0.6) / 0.8))), UP); q.setFromRotationMatrix(m); const roll = calm ? 0.02 : 0.07; q.multiply(_r.setFromAxisAngle(AZ, Math.sin(T * 3.1) * roll * (1 - s((T - 0.5) / 0.6)))); C.quaternion.copy(c.q).slerp(q, k); C.updateMatrixWorld(true); for (const v of G.player.smear || []) v.set(0, 0);
-    const b = G.beams?.claim?.('eyes'); if (b) { b.flicker = 0; b.aim([C.position.x + c.dz * 0.10, C.position.y - 0.24, C.position.z - c.dx * 0.10], [h.x, h.y - 0.02, h.z], { angle: 0.5, color: 0xfff0dc, power: 5, distance: 6, decay: 1.4, penumbra: 0.9 }); b.set(1, 9); } if (T > 0.8 && !this.breath) { this.breath = true; this.sound('eyes_many', { gain: 1.6 }); }
+    const b = G.beams?.claim?.('eyes'); if (b) { b.flicker = 0; b.aim([C.position.x + c.dz * 0.34, C.position.y - 0.20, C.position.z - c.dx * 0.34], [h.x, h.y - 0.02, h.z], { angle: 0.5, color: 0xfff0dc, power: 2.6, distance: 6, decay: 1.4, penumbra: 0.9 }); b.set(1, 9); } if (T > 0.8 && !this.breath) { this.breath = true; this.sound('eyes_many', { gain: 1.6 }); }
     this.ownFx = true; G.fx.shake = calm ? 0 : T < 0.3 ? 0.35 : 0.1; G.fx.dread = 0.9 * s(T / 0.8);
   }
 

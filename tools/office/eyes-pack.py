@@ -47,15 +47,14 @@ def back(M, W, p, n):   # out of a pose again
 def weights(W, k=4): i = np.argsort(-W, 1)[:, :k]; w = np.take_along_axis(W, i, 1); w = w / w.sum(1, keepdims=True); q = np.round(w * 255).astype(int); q[:, 0] += 255 - q.sum(1); return i, q
 # the cloth as it was cut leaves crumbs under the chin, and here and there a sewn-on strip that missed it and hangs across the body: away with them
 def clean(name, P, F):
-    if name in ('shirt', 'jacket', 'knit', 'trousers', 'front'):
+    if name in ('shirt', 'jacket', 'knit', 'trousers'):
         r = np.arange(len(P))
         while True:
             q = r.copy(); m = r[F].min(1); [np.minimum.at(q, F[:, i], m) for i in range(F.shape[1])]; q = q[q]
             if (q == r).all(): break
             r = q
         u, c = np.unique(r, return_counts=True); F = F[np.isin(r[F[:, 0]], u[c > .5 * c.max()])]
-    if name == 'front': F = F[(np.abs(P[F][:, :, 0]) < .098).all(1)]      # no more of the shirt than shows between the lapels
-    if name in ('lapel', 'flap', 'placket', 'lanyard', 'tie', 'button'):
+    if name in ('flap', 'lanyard'):
         e = np.max([np.linalg.norm(P[F[:, i]] - P[F[:, i - 1]], axis=1) for i in range(F.shape[1])], 0); F = F[(e < .07) & (P[F][:, :, 2] > (.0 if name == 'flap' else .02)).all(1)]
     return F
 # sleeves and trouser legs, let out for the cloth to fall well, are taken in a little: r0 is as wide as they may be at the top and at the end, what is over is halved
@@ -68,7 +67,7 @@ def slim(P, W, B, N, k, name):
                 d = X[i + 1] - X[i]; t = ((P - X[i]) @ d) / (d @ d); t = np.clip(t, 0, 1.6 if i else 1); q = X[i] + t[:, None] * d; l = np.linalg.norm(P - q, axis=1); r0 = R[i] + (R[i + 1] - R[i]) * np.clip(t, 0, 1); best = (q, l, r0) if best is None else tuple(np.where((l < best[1])[:, None] if j == 0 else l < best[1], x, y) for j, (x, y) in enumerate(zip((q, l, r0), best)))
             q, l, r0 = best; r0 = r0 * k; to = np.where(l > r0, r0 + (l - r0) * .35, l); P += (q - P) * ((1 - to / np.maximum(l, 1e-6)) * np.clip((w - .55) / .4, 0, 1))[:, None]
     return P
-RATIO = dict(trousers=(.46, .15, .055), shirt=(.62, .17, .06), jacket=(.52, .16, .06), knit=(.55, .16, .06), front=(.5, .2, .1), shoe=(.5, .2, .07), hands=(1, .45, .12), collar=(1, 1, .3), collar2=(1, 1, .3), belt=(1, .5, 0), lapel=(1, .7, .3), tie=(1, .6, .3), band=(1, .5, .2), cuff=(1, .5, .2), lanyard=(1, .5, 0), pass_=(1, 1, 0), flap=(1, .5, 0), button=(1, 0, 0), buckle=(1, 0, 0), clip=(1, 0, 0), placket=(1, 0, 0))
+RATIO = dict(trousers=(.46, .15, .055), shirt=(.62, .17, .06), jacket=(.52, .16, .06), knit=(.55, .16, .06), front=(.5, .2, .1), shoe=(.5, .2, .07), hands=(1, .45, .12), collar=(1, 1, .3), collar2=(1, 1, .3), belt=(1, .5, 0), lapel=(1, .5, .2), tie=(1, .5, .2), yoke=(1, .4, .12), band=(1, .5, .2), cuff=(1, .5, .2), lanyard=(1, .5, 0), pass_=(1, 1, 0), flap=(1, .5, 0), button=(1, 0, 0), buckle=(1, 0, 0), clip=(1, 0, 0), placket=(1, 0, 0))
 for name in ('shirt', 'suit', 'knit'):
     S = pickle.load(open(f'{IN}/{name}.pkl', 'rb')); n0 = 0; P0, P1, N0, N1, UV, W, I = [[] for _ in range(7)]; L = {}
     for p in S['parts']:
@@ -89,6 +88,7 @@ for sx in 'mf':
 for k, h in Q.items():
     if k[:2] != 'h_': continue
     H = h['hair']; no = Q[h['sex']]['no']; u1 = lambda a: rows(np.asarray(a).reshape(len(a), -1) * 255, 'u1'); T = tris(H['SF']); e = np.array([np.concatenate([(c + v) / 2, [r]]) for c, r, v in h['eyes']]); rim = np.min([np.abs(np.linalg.norm(h['P'] - q[:3], axis=1) - q[3]) for q in e], 0); q = dict(sex=h['sex'], pos=P16(h['P'][no]), ao=u1(h['ao'][no]), rim=u1(np.clip(1 - rim / .0035, 0, 1)[no]), eyes=np.round(e, 5).tolist())
+    if k in ('h_m1', 'h_m2', 'h_m4', 'h_tall'): J['hair'][k[2:]] = q; continue      # short hair grows in the game (eyes-people.js: CUT)
     T = walk(thin(H['SP'], T, min(1, 2400 / len(T)))); us = order([T], len(H['SP']))[0][:len(np.unique(T))]; mm = -np.ones(len(H['SP']), int); mm[us] = np.arange(len(us)); T = mm[T]; SP = H['SP'][us]; ti = [T, walk(thin(SP, T, min(1, 700 / len(T))))]; q['shell'] = dict(n=len(SP), pos=P16(SP), info=u1(H['SI'][us]), w=u1(H['SW'][us, 0]), idx=[tri(t) for t in ti])
     if len(H['P']): C = np.stack([H['F'][:, [0, 1, 2]], H['F'][:, [0, 2, 3]]], 1).reshape(-1, 3); no, mm = order([C], len(H['P'])); q['cards'] = dict(n=len(H['P']), pos=P16(H['P'][no], 2), nor=N8(H['N'][no]), uv=rows(H['U'][no] * 65535, 'u2', 4), info=u1(H['I'][no]), w=u1(H['W'][no, 0]), idx=tri(mm[C]))
     J['hair'][k[2:]] = q; print(k, 'cards', len(H['F']) * 2 if len(H['P']) else 0, 'shell', [len(t) for t in ti])

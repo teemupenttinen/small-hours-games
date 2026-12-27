@@ -1,12 +1,12 @@
 # The colleagues (js/office/fears/eyes.js): a man in shirt and tie, a man in a suit, a woman in a jumper; six heads, five heads of hair.
 # Bodies: eyes_human.py. Clothes are cut a little too large around the body, and Blender's cloth lets them fall twice: once standing, once sitting at a desk.
 # Both results are taken back to the rest pose of the skeleton, so that the game can go from one to the other (a morph) while the bones move.
-#   nice -n 15 blender -b -P tools/office/eyes-bodies.py -- OUTDIR shirt|suit|knit|heads ...     then: python3 tools/office/eyes-pack.py OUTDIR
+#   nice -n 15 blender -b -P tools/office/eyes-bodies.py -- OUTDIR shirt|suit|knit|sew-shirt|sew-suit|sew-knit|heads ...     then: python3 tools/office/eyes-pack.py OUTDIR
 import bpy, sys, os, json, math, pickle, numpy as np
 from mathutils.bvhtree import BVHTree
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import eyes_human as H
+import eyes_human as H, eyes_sew
 A = sys.argv[sys.argv.index('--') + 1:]; OUT = A[0]; ONLY = A[1:] or ['shirt', 'suit', 'knit', 'heads']; os.makedirs(OUT, exist_ok=True)
 ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 norm = lambda v: v / np.maximum(1e-9, np.linalg.norm(v, axis=-1, keepdims=True)); v3 = lambda *a: np.array(a, float)
@@ -311,7 +311,7 @@ def hair(P, W, style, seed, body):
         o = np.empty(len(p))
         for i, q in enumerate(p.tolist()): l = kd.find_n(q, 3); o[i] = sum(c[2] for c in l) / len(l) - r
         return o
-    fb = blurred(f, lo, hi, .007, 2); sk = Dist(P, F); SP, SF = nets(lambda p: np.maximum(fb(p), -.004 - np.minimum(sk(p, .05), .05)), lo, hi, .0095); d = sk(SP, .05); keep = (d[SF] > -.001).any(1); SF = SF[keep]; us = np.unique(SF); mm = -np.ones(len(SP), int); mm[us] = np.arange(len(us)); SP, SF = SP[us], mm[SF]; G = [kd.find(q) for q in SP.tolist()]; info = np.array([(pts[g[1]][1], pts[g[1]][2]) for g in G])
+    fb = blurred(f, lo, hi, .007, 2); sk = Dist(P, F); SP, SF = nets(lambda p: np.maximum(fb(p), -.004 - np.minimum(sk(p, .05), .05)), lo, hi, .0095); d = sk(SP, .05); keep = (d[SF] > -.001).any(1); SF = SF[keep]; us = np.unique(SF); mm = -np.ones(len(SP), int); mm[us] = np.arange(len(us)); SP, SF = SP[us], mm[SF]; G = [kd.find(q) for q in SP.tolist()]; info = np.array([(pts[g[1]][1], pts[g[1]][2], min(1, max(0, q) / .012)) for g, q in zip(G, sk(SP, .05))])
     if style == 'buzz': P1, N1, U1, I1, F1 = P1[:0], N1[:0], U1[:0], I1[:0], F1[:0]
     hy = H.joint(P, 'head')[1]; wt = lambda q: np.stack([ss(hy - .20, hy - .06, q[:, 1]), 1 - ss(hy - .20, hy - .06, q[:, 1])], 1) if len(q) else np.zeros((0, 2))      # head, chest
     print('hair', style, len(cards), 'cards', len(P1), 'shell', len(SP), flush=True); return dict(P=np.array(P1), N=np.array(N1), U=np.array(U1), I=np.array(I1), F=np.array(F1), W=wt(np.array(P1)), SP=SP, SF=SF, SI=info, SW=wt(SP))
@@ -348,6 +348,11 @@ def sets(name):
     hd = P[:, 1] > D.ny - .06; nF = T[hd[T].all(1) & (np.abs(P[T][:, :, 0]).max(1) < .13)]; us = np.unique(nF); mm = -np.ones(H.N, int); mm[us] = np.arange(len(us)); hp = rigid_w(D, 'head', 8, P[us], mm[nF], D.W[us])
     for q in ('stand', 'seat'): hp['n_' + q] = normals(hp[q], hp['F']); shade(D, parts + [hp], q)
     pickle.dump(dict(bones=[(n, p, r) for n, (p, r) in D.B.items()], N=D.N, pose={q: (lambda z: dict(hips=z[1], rot=z[0]))(pose(q, D.B, P)) for q in ('stand', 'seat')}, mats={q: solve(D.B, pose(q, D.B, P)) for q in ('stand', 'seat')}, parts=parts), open(f'{OUT}/{name}.pkl', 'wb')); print('saved', name, flush=True)
+def sewn(name):   # collars, ties, lapels: made anew on top of the cloth that is there (a few seconds, no cloth falls)
+    S = pickle.load(open(f'{OUT}/{name}.pkl', 'rb')); D = Body(WOMAN if name == 'knit' else MAN); S = eyes_sew.sew(D, S, name, VX, BY, skin, normals)
+    hd = D.P[:, 1] > D.ny - .06; nF = D.F[hd[D.F].all(1) & (np.abs(D.P[D.F][:, :, 0]).max(1) < .13)]; us = np.unique(nF); mm = -np.ones(H.N, int); mm[us] = np.arange(len(us)); hp = rigid_w(D, 'head', 8, D.P[us], mm[nF], D.W[us])
+    for q in ('stand', 'seat'): hp['n_' + q] = normals(hp[q], hp['F']); shade(D, S['parts'] + [hp], q)
+    f = f'{OUT}/{name}.pkl'; os.path.islink(f) and os.unlink(f); pickle.dump(S, open(f, 'wb')); print('sewn', name, [(p['name'], len(p['F'])) for p in S['parts']], flush=True)
 def rigid_w(D, name, mt, P, F, W): return dict(name=name, mt=mt, rest=P, F=F, uv=np.zeros((len(P), 2)), w=W, **{q: skin(solve(D.B, pose(q, D.B, D.P)), W, P) for q in ('stand', 'seat')})
 def soft(P, F, n):   # one breath of smoothing: the solver leaves teeth
     e = np.concatenate([F[:, [i, (i + 1) % 4]] for i in range(4)]); e = np.concatenate([e, e[:, ::-1]])
@@ -363,4 +368,4 @@ def heads():
         t = Dist(P, D.F).t; G = np.random.default_rng(3); dirs = norm(G.normal(size=(30, 3))); nm = normals(P, D.F)[out[sx]['us']]; q['ao'] = np.array([sum(1 for e in norm(dirs * np.sign(dirs @ m)[:, None] + m * .4) if t.ray_cast(Vector(p + m * .002), Vector(e), .12)[0] is None) / 30 for p, m in zip(q['P'], nm)]); out['h_' + n] = q; print('head', n, q['eyes'][0], flush=True)
     pickle.dump(out, open(f'{OUT}/heads.pkl', 'wb'))
 if __name__ == '__main__':
-    for name in ONLY: heads() if name == 'heads' else sets(name)
+    for name in ONLY: heads() if name == 'heads' else sewn(name[4:]) if name[:4] == 'sew-' else (sets(name), sewn(name))
