@@ -22,10 +22,10 @@ void main(){ vec2 g = texture2D(uMap, vec2((vP.x*uC.z+.8)/1.6, vP.y/2.)).rg; boo
 // ---------- tiles that bend under somebody's weight
 class Press {
   constructor(f) { this.f = f; this.l = []; }
-  at(x, z, k = 1) { const t = this.f.holes.tile(x, z); if (!t || !t.on || t.was || this.l.length > 5) return; const a = Math.atan2(z - t.z, x - t.x), c = Math.cos(a), s = Math.sin(a); this.l.push({ t, T: 0, d: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => -k * (0.016 + 0.007 * (p * c + q * s))) }); }
+  at(x, z, k = 1, slow = 1) { const t = this.f.holes.tile(x, z); if (!t || !t.on || t.was || this.l.length > 5) return; const a = Math.atan2(z - t.z, x - t.x), c = Math.cos(a), s = Math.sin(a); this.l.push({ t, T: 0, slow, d: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => -k * (0.016 + 0.007 * (p * c + q * s))) }); }
   drop(t) { const i = this.l.findIndex(q => q.t === t); if (i >= 0) { this.back(this.l[i].t); this.l.splice(i, 1); } }
   back(t) { if (t.was) { this.f.world.tiles.set(t, { ...t.was }); t.was = null; } }
-  update(dt) { for (let i = this.l.length - 1; i >= 0; i--) { const q = this.l[i]; q.T += dt; if (q.T > 1.5) { this.back(q.t); this.l.splice(i, 1); continue; } const k = ss(0, 0.16, q.T) * (1 - ss(0.5, 1.5, q.T)); this.f.world.tiles.set(q.t, { dy: q.d.map(d => 0.001 + d * k) }); } }
+  update(dt) { for (let i = this.l.length - 1; i >= 0; i--) { const q = this.l[i]; q.T += dt / q.slow; if (q.T > 1.5) { this.back(q.t); this.l.splice(i, 1); continue; } const k = ss(0, 0.16, q.T) * (1 - ss(0.5, 1.5, q.T)); this.f.world.tiles.set(q.t, { dy: q.d.map(d => 0.001 + d * k) }); } }
   clear() { for (const q of this.l) this.back(q.t); this.l.length = 0; }
 }
 
