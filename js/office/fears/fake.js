@@ -451,7 +451,7 @@ export class Fake extends Fear {
     const W = this.world, r = P.roomAt(q.x, q.z), S = SHAPES[q.n]; if (!r || NOT.includes(r.id)) return false; if (S.wall) return this.doorFits(q); if (r.id === 'passage') return false; if (GAPS.some(g => Math.hypot(g[0] - q.x, g[1] - q.z) < 1.2)) return false; const b = this.box(q, 0.02); if (b.x0 < r.x0 || b.x1 > r.x1 || b.z0 < r.z0 || b.z1 > r.z1) return false;
     for (const c of W.around(b.x0, b.z0, b.x1, b.z1)) if (c !== this.s?.c && c.solid && c.y0 < S.h + 0.1 && c.y1 > 0.1 && c.x0 < b.x1 && c.x1 > b.x0 && c.z0 < b.z1 && c.z1 > b.z0) return false;
     for (const t of this.things) if (t !== q && t.on && Math.hypot(t.x - q.x, t.z - q.z) < 0.95) return false;
-    for (const d of Object.values(W.doors)) if (d.kind === 'door' && !d.hidden && Math.hypot(d.x - q.x, d.z - q.z) < 1.05) return false; for (const i of [...Object.values(W.items || {}), W.tray]) if (i?.pos && !tight && Math.hypot(i.pos.x - q.x, i.pos.z - q.z) < 1.35) return false;
+    for (const d of Object.values(W.doors)) if (d.kind === 'door' && !d.hidden && Math.hypot(d.x - q.x, d.z - q.z) < 1.05) return false; for (const i of [...Object.values(W.items || {}), W.tray]) if (i?.pos && !tight && Math.hypot(i.pos.x - q.x, i.pos.z - q.z) < 2.1) return false;
     const F = this.floor(), D = this.flood(F, ...HOME), k = this.box(q, PASS), was = this._W ||= new Int16Array(NX * NZ); was.set(D); this.stamp(F, q); const N = this.flood(F, ...HOME);
     for (let c = 0; c < N.length; c++) if (was[c] >= 0 && N[c] < 0) { const x = (c % NX + 0.5) * NAV, z = (Math.floor(c / NX) + 0.5) * NAV; if (x < k.x0 - 0.3 || x > k.x1 + 0.3 || z < k.z0 - 0.3 || z > k.z1 + 0.3) return false; } return true;
   }
