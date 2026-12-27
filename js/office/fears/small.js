@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import * as P from '../plan.js';
 import { Fear } from './base.js';
-import { Near } from './small-near.js';
+import { Near, outlines } from './small-near.js';
 const { H, clamp, lerp, ss } = P, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)], damp = (a, b, l, dt) => a + (b - a) * (1 - Math.exp(-l * dt)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const INFO = {
@@ -95,7 +95,7 @@ const SMALL_COLOR = /* glsl */`{ float s = vS.x, tone = vS.z; vec3 c = mix(vec3(
 class Swarm {
   constructor(fear, uni) {
     this.f = fear; this.pop = 0; this.n = 0; this.ring = 1; this.mode = 'live'; this.busy = 0;
-    const A = this.A = {}; for (const k of ['px', 'py', 'pz', 'nx', 'ny', 'nz', 'hx', 'hy', 'hz', 'ux', 'uy', 'uz', 'fx', 'fy', 'fz', 'sp', 'go', 'ph', 'amp', 'size', 'seed', 'tone', 'wait', 'clear', 'edge', 'grow', 'base', 'age', 'fall', 'tx', 'ty', 'qx', 'qy', 'pt']) A[k] = new Float32Array(MAX);
+    const A = this.A = {}; for (const k of ['px', 'py', 'pz', 'nx', 'ny', 'nz', 'hx', 'hy', 'hz', 'ux', 'uy', 'uz', 'fx', 'fy', 'fz', 'sp', 'go', 'ph', 'amp', 'size', 'seed', 'tone', 'wait', 'clear', 'edge', 'grow', 'base', 'age', 'fall', 'tx', 'ty', 'qx', 'qy', 'pt', 'ox', 'oy', 'lift', 'sz', 'tn']) A[k] = new Float32Array(MAX);
     this.on = new Uint8Array(MAX); this.pin = new Uint8Array(MAX); this.hold = 0; this.lull = 0; this.S = new Array(MAX).fill(null); this.script = new Array(MAX).fill(null);
     for (let i = 0; i < MAX; i++) { const q = Math.random(); A.size[i] = 0.0105 + 0.011 * q * q + (i % 23 === 0 ? 0.013 * Math.random() : 0); A.seed[i] = Math.random(); A.tone[i] = Math.random(); A.base[i] = 0.25 + 6.2 * Math.pow(Math.random(), 1.15); }
     const mk = (fine, n) => { const [m, d] = posed({ roughness: 0.55, side: fine ? THREE.FrontSide : THREE.DoubleSide }, uni, { pars: (fine ? '' : '#define FLAT\n') + SMALL, call: 'small(transformed, objectNormal);', frag: 'varying vec4 vS; varying vec3 vGl;', color: SMALL_COLOR, glow: 'totalEmissiveRadiance += vGl*5.;', key: 'small' + fine });
@@ -149,7 +149,7 @@ class Swarm {
   cross(o = {}) { const a = rnd(-0.5, 0.5), side = Math.random() < 0.5 ? 1 : -1; this.lens.push({ x: -side * 0.075, y: rnd(-0.02, 0.022), a: side > 0 ? a : Math.PI - a, t: 0, wait: rnd(0.35, 0.8), stop: rnd(0.02, 0.05), sp: rnd(0.028, 0.05), size: rnd(0.0062, 0.0085), ph: 0, id: Math.random(), ...o }); }
   update(dt, t, G) {
     const A = this.A, on = this.on, p = G.player.pos, e = G.camera.position, f = this.fw ||= V(); G.camera.getWorldDirection(f); const u = this.f.uni, T = u.uTorch.value, D = u.uTorchDir.value, fr = this.frame = (this.frame || 0) + 1, calmK = this.ring, live = this.mode, holes = this.f.holes;
-    this.busy = Math.min(5, (this.busy || 0) + dt * 3); const lead = live === 'live' ? 1.3 * clamp(calmK * 1.6 - 0.45) : 0, hf = Math.hypot(f.x, f.z) || 1, cx = p.x + f.x / hf * lead, cz = p.z + f.z / hf * lead; let left = 26, count = 0; const foot = 0.2, climb = live === 'climb', flee = live === 'flee', wave = this.wave;
+    this.busy = Math.min(5, (this.busy || 0) + dt * 3); const lead = live === 'live' ? 1.3 * clamp(calmK * 1.6 - 0.45) : 0, hf = Math.hypot(f.x, f.z) || 1, cx = p.x + f.x / hf * lead, cz = p.z + f.z / hf * lead; let left = this.busy < 0.5 ? 5 : 20, count = 0; const foot = 0.2, climb = live === 'climb', flee = live === 'flee', wave = this.wave;
     const N = this.near.instanceMatrix.array, NA = this.near.geometry.attributes.iA.array, F = this.far.instanceMatrix.array, FA = this.far.geometry.attributes.iA.array; let nn = 0, nf = 0, run = 0; this.hold = Math.max(0, this.hold - dt); this.lull = Math.max(0, this.lull - dt); const pop = this.lull > 0 ? 0 : this.pop, held = this.hold, pin = this.pin, spare = this.f.gr ? 44 : 10; const nr = this.nr = clamp((this.nr || 4) * (this.full ? 0.9 : 1.03), 1, 22);
     for (let i = 0; i < MAX; i++) {
       if (!on[i]) { if (i < pop && left > 0 && !flee && !held) { left--; this.spawn(i, G); } continue; } count++;
@@ -389,7 +389,8 @@ class Lay {
     for (const [x, y, z, r, h] of [[3.4, 1.72, 8.1, 0.2, 0.62], [13.1, 1.86, 2.85, 0.13, 0.34], [12.5, 1.95, 3.1, 0.1, 0.25], [25.3, 1.55, 18.4, 0.25, 0.86], [0.75, 1.75, 12.2, 0.2, 0.6]]) this.bundle(x, y, z, r, h, 2.3);
     // what you gave back has been put away for later, one thing after the other; and somebody sits at your desk, wrapped from the lap up
     for (const [x, z, r, l, w] of [[19.3, 2.225, 0.15, 0.06, 0.97], [19.36, 2.32, 0.19, 0.15, 1.97], [19.2, 2.35, 0.08, 0.06, 2.97]]) { this.hard.ball([x, 0.782, z], [r, 0.03, l], 20, 12, { aW: [w, 0, 0, 0] }, p => { p[1] += 0.006 * Math.sin(p[0] * 60) * Math.sin(p[2] * 75); }); for (let i = 0; i < 9; i++) { const a = rnd(0, 6.28); this.strand([x + Math.cos(a) * r * 0.8, 0.79, z + Math.sin(a) * l * 0.8], [x + Math.cos(a) * (r + rnd(0.05, 0.16)), 0.752, z + Math.sin(a) * (l + rnd(0.04, 0.12))], w, { sag: 0, w: 0.0007, free: 0 }); } }
-    { const m = P.DESKS[P.MINE].seat, z = m.z + 0.04; this.hard.ball([m.x, 0.84, z], [0.25, 0.43, 0.17], 30, 40, { aW: [2.3, 0, 0, 0] }, p => { const v = (p[1] - 0.84) / 0.43, k = 1 - 0.6 * Math.exp(-(((v - 0.58) / 0.17) ** 2)) - 0.22 * ss(0.62, 0.8, v) + 0.02 * Math.sin(v * 40 + p[0] * 20); p[0] = m.x + (p[0] - m.x) * k + 0.045 * ss(0.4, 1, v); p[2] = z + (p[2] - z) * (0.35 + 0.65 * k) - 0.24 * ss(-0.1, 0.95, v); p[1] -= 0.09 * ss(0.6, 1, v); }); this.hard.ball([m.x, 0.53, z - 0.22], [0.2, 0.085, 0.27], 20, 12, { aW: [2.3, 0, 0, 0] }); for (let i = 0; i < 16; i++) { const a = rnd(0, 6.28); this.strand([m.x + Math.cos(a) * 0.2, rnd(0.6, 1.1), z + Math.sin(a) * 0.14], [m.x + Math.cos(a) * rnd(0.4, 0.9), i % 3 ? 0.005 : H, z + Math.sin(a) * rnd(0.3, 0.8)], 2.3, { sag: 0.04, w: 0.0008, free: 0.1 }); } }
+    if (RINGS) { const m = P.DESKS[P.MINE].seat, z = m.z, A = 32, N = 44, at = (i, j) => { const k = (Math.min(N - 1, Math.max(0, j)) * A + (i + A) % A) * 3; return [m.x - RINGS[k] / 1e4, RINGS[k + 1] / 1e4, z - RINGS[k + 2] / 1e4]; };      // a real body in the chair, the head sunk on the chest, and round it a sheet drawn tight. It looks at the keyboard, away from whoever comes
+      this.hard.grid(A, N - 1, (u, v) => { const i = Math.round(u * A), j = Math.round(v * (N - 1)), p = at(i, j), [a, b, c, d] = [at(i + 1, j), at(i - 1, j), at(i, j + 1), at(i, j - 1)], S = [0, 1, 2].map(k => a[k] - b[k]), T = [0, 1, 2].map(k => c[k] - d[k]), n = [S[1] * T[2] - S[2] * T[1], S[2] * T[0] - S[0] * T[2], S[0] * T[1] - S[1] * T[0]], l = Math.hypot(...n) || 1; return [p, n.map(x => x / l), { aW: [2.3, 0, 0, 0] }]; }); for (let i = 0; i < 16; i++) { const a = rnd(0, 6.28); this.strand([m.x + Math.cos(a) * 0.2, rnd(0.6, 1.1), z + Math.sin(a) * 0.14], [m.x + Math.cos(a) * rnd(0.4, 0.9), i % 3 ? 0.005 : H, z + Math.sin(a) * rnd(0.3, 0.8)], 2.3, { sag: 0.04, w: 0.0008, free: 0.1 }); } }
     // the last corridor: a tube of it, thicker the further in, and threads across it that tell where somebody walks
     const X0 = 29.4, X1 = 41.9, zc = 16.1; for (const lay of [0, 1]) this.tube.grid(72, 24, (u, v) => { const x = lerp(X0 + lay * 1.6, X1, u), a = v * Math.PI * 2, k = lay ? 0.93 : 1, e = lerp(0.5, 0.85, u), c = Math.cos(a), s = Math.sin(a), n = 0.02 + 0.06 * Math.sin(x * 3.1 + a * 2) + 0.035 * Math.sin(x * 7.3 - a * 3) + 0.03 * Math.sin(x * 1.3 + a * 5), w = (0.89 - Math.max(0, n) - lay * 0.04) * Math.sign(c) * Math.abs(c) ** e, y = 1.29 + (1.275 - Math.max(0, n) * (s > 0 ? 1.6 : 0.2)) * k * Math.sign(s) * Math.abs(s) ** e; return [[x, Math.max(0.008 + lay * 0.004, y), zc + w * k], [0, -s, -c], { uv: [x * 0.42 + lay * 0.37, v * 2.2], aW: [10, 0.12, (lay ? 0.75 : 0.95) * ss(0, 0.12, u), u] }]; });
     for (let i = 0; i < 120; i++) { const x = rnd(28.6, 41.8), s = R() < 0.5 ? 1 : -1, y = R() < 0.6 ? rnd(0.02, 0.5) : rnd(1.9, 2.5); this.strand([x, y, zc - s * 0.86], [x + rnd(-1.1, 1.1), clamp(y + rnd(-0.3, 0.3), 0.01, 2.55), zc + s * 0.86], 10, { sag: rnd(0, 0.05), w: rnd(0.0003, 0.0008), free: 0.25 }); }
@@ -398,6 +399,7 @@ class Lay {
 // ---------- made while the game loads ----------
 // the numbers of a mesh are shared by every world that is ever built; what is its own is hung on each time
 const share = g => { const q = new THREE.BufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(g.index); q.boundingSphere = g.boundingSphere; return q; };
+let RINGS = null; const people = b => { outlines(new Uint8Array(b, 0, 64000)); RINGS = new Int16Array(b, 64000, 44 * 32 * 3); };
 function* prepare() { const M = { small: [], silk: {} }; M.small[0] = smallGeo(true); yield M; M.small[1] = smallGeo(false); yield M; M.big = bigGeo(); yield M; M.sheet = silkPicture('sheet'); yield M; M.web = silkPicture('web'); yield M; const L = new Lay(null); L.lay(); yield M; for (const k of ['sheet', 'web', 'tube', 'line', 'hard']) { M.silk[k] = L[k].build(); yield M; } M.silk.later = L.later;
   // wrapped things come one by one: in the order in which they appear, and only so many of them are drawn. What is only pushed out of sight would go on throwing its shadow
   const w = L.hard.a.aW[1], I = L.hard.i, T = []; for (let i = 0; i < I.length; i += 3) T.push([w[I[i] * 4], I[i], I[i + 1], I[i + 2]]); T.sort((a, b) => a[0] - b[0]); M.silk.hard.setIndex(T.flatMap(t => t.slice(1))); M.silk.whens = T.map(t => t[0]).filter((x, i, a) => i === 0 || x !== a[i - 1]).map(x => [x, T.filter(t => t[0] <= x).length * 3]); return M; }
@@ -406,7 +408,7 @@ let MADE = null, CAUGHT = 0;
 // ---------- the fear itself ----------
 const POP = [0, 110, 560, 1500], EXIT = { x0: 26.2, x1: 41.8, z: 16.1 };
 export class Small extends Fear {
-  static load(out) { return [async () => { if (MADE) return; const g = prepare(); let q; while (!(q = g.next()).done) await new Promise(r => setTimeout(r)); MADE = q.value; }]; }
+  static load(out) { return [async () => { if (MADE) return; people(await new Response((await fetch('assets/office/small-people.bin')).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); const g = prepare(); let q; while (!(q = g.next()).done) await new Promise(r => setTimeout(r)); MADE = q.value; }]; }
   constructor(scene, assets, world) {
     super(scene, assets, world, INFO); if (!MADE) { const g = prepare(); let q; while (!(q = g.next()).done); MADE = q.value; } this.made = MADE; const u = this.uni = { uTorch: { value: new THREE.Vector4(0, -50, 0, 0) }, uTorchDir: { value: new THREE.Vector4(0, 0, -1, 0) } };
     this.tops = P.DESKS.map(d => [d.x - 0.31, d.x + 0.31, d.z - 0.14 * (d.face ? -1 : 1) - 0.06, d.z - 0.14 * (d.face ? -1 : 1) + 0.06, P.DESK.h + 0.5]);
@@ -433,7 +435,7 @@ export class Small extends Fear {
   }
   puff(x, y, z, n, spread = 0.28, down = 0.2) { const a = this.dust.geometry.attributes.position.array, v = this.dv; for (let k = 0; k < n; k++) { const i = (this.di = (this.di + 1) % this.nDust); a[i * 3] = x + rnd(-spread, spread); a[i * 3 + 1] = y - Math.random() * 0.05; a[i * 3 + 2] = z + rnd(-spread, spread); v[i * 4] = rnd(-0.05, 0.05); v[i * 4 + 1] = -down * rnd(0.4, 1.8); v[i * 4 + 2] = rnd(-0.05, 0.05); v[i * 4 + 3] = rnd(2, 5); } this.dust.visible = true; this.dustT = 5; }
   clean() {
-    Object.assign(this, { h: { mode: 'wait', t: 0, wait: 6, k: 0, tick: 0 }, trail: [], trailT: 0, still: 0, sinceMove: 0, lvl: 0, lvlGo: 0, lvlRate: 0.12, tun: 0, tunGo: 0, F: null, gr: null, cam: null, om: [], omenT: 0, used: { hand: -0.3, shape: -0.7 }, notes: [], halt: 0, gT: 7, gN: 0, walked: false, lensT: 30, threadT: 0, threadK: 0, dustT: 0, step: 0, tapT: 0, lampK: 0, lampGo: 0, fxUsed: false, guest: 0, out: false, nextT: 0, fearK: 0, bold: 0 }); this.lamps(null); this.key(0); this.near?.clear(); this.lastStep = 0; this.safe = 0;
+    Object.assign(this, { h: { mode: 'wait', t: 0, wait: 6, k: 0, tick: 0 }, trail: [], trailT: 0, still: 0, sinceMove: 0, lvl: 0, lvlGo: 0, lvlRate: 0.12, tun: 0, tunGo: 0, F: null, gr: null, cam: null, om: [], omenT: 0, used: { hand: -0.3 }, notes: [], halt: 0, gT: 7, gN: 0, walked: false, lensT: 30, threadT: 0, threadK: 0, dustT: 0, step: 0, tapT: 0, lampK: 0, lampGo: 0, fxUsed: false, guest: 0, out: false, nextT: 0, fearK: 0, bold: 0 }); this.lamps(null); this.key(0); this.near?.clear(); this.lastStep = 0; this.safe = 0;
     this.swarm.clearAll(); this.swarm.wave = undefined; this.swarm.to = null; this.big.show(false); this.big.free(); this.big.jawGoal = 0; this.big.tense = 0; this.big.wide = 1; this.holes.clear(); this.thread.visible = this.eyes.visible = this.dust.visible = false; for (const s of this.shades) { s.visible = false; s.userData.run = null; } this.silk.u.uLvl.value = this.silk.u.uTun.value = 0; Object.assign(this.pos, { x: 21, y: H + 0.4, z: 9 });
   }
   reset() {
@@ -469,7 +471,7 @@ export class Small extends Fear {
     this.guest = k; this.lvlGo = 0.6 + 0.9 * k; this.lvlRate = first && this.G?.t < 5 ? 99 : 0.06; this.swarm.pop = Math.round(50 + 230 * k);
   }
   visit(dt, t, G) {
-    if ((this.gT -= dt) < 0) { const N = this.near; this.gT = 1; if (!N.busy && !N.choir && (this.gN % 2 ? N.hand() : N.shape(N.shapes % 3))) { this.gN++; this.gT = rnd(45, 70); } }      // so that it is not only known to be here, but seen
+    if ((this.gT -= dt) < 0) { const N = this.near; this.gT = 0; if (!N.busy && !N.choir) { if (this.gN % 2) { if (N.hands > 1) this.gN++; else if (N.hand()) { this.gN++; this.gT = rnd(18, 30); } } else { const w = N.seek('front', 0, 0.6, 2.4, 7.6); if (w && N.shape(N.shapes % 3, { w })) { this.gN++; this.gT = rnd(18, 30); } } } }      // so that it is not only known to be here, but seen
     if ((this.nextT -= dt) < 0) { this.out = !this.out; this.nextT = this.out ? rnd(26, 38) : rnd(24, 42); if (this.out) this.h.wait = Math.min(this.h.wait, 1); else if (this.h.mode === 'open') this.h.back = true; } this.doHunt(dt, t, G);
   }
   get loose() { return this.state === 'hunt' || this.guest > 0 && this.out; }
@@ -489,7 +491,6 @@ export class Small extends Fear {
       mug: () => { if (this.seen(this.mugAt.x, this.mugAt.y + 0.1, this.mugAt.z, 5) < 0.2) return false; this.swarm.pour(k > 0.5 ? 34 : 9, this.mugAt.x, this.mugAt.y, this.mugAt.z, 0, 1, 0, { cup: { r: 0.0375, h: 0.094 } }); this.snd('small_many', this.mugAt, 0.5); return true; },
       keys: () => { let best = null, bd = 9; for (const d of P.DESKS) { const s = d.face ? -1 : 1, x = d.x, z = d.z + 0.14 * s, q = Math.hypot(x - p.pos.x, z - p.pos.z); if (q < bd && q < 3.2 && this.seen(x, P.DESK.h + 0.03, z, 4) > 0.2) { bd = q; best = { x, z }; } } if (!best) return false; this.swarm.pour(k > 0.5 ? 30 : 10, best.x, P.DESK.h, best.z, 0, 1, 0, { r: 0.16 }); this.snd('small_skitter', { ...best, y: 0.75 }, 0.7); return true; },
       vent: () => { let s = null; for (const q of this.holes.slots) if (q.on && this.seen(q.x, H - 0.05, q.z, 6) > 0.1) s = q; if (!s) return false; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) this.swarm.pour(k > 0.5 ? 16 : 6, s.x + a * 0.33, H, s.z + b * 0.33, 0, -1, 0, { r: 0.02, away: [a, 0, b] }); this.snd('small_many', { x: s.x, y: H, z: s.z }, 0.6); return true; },
-      shape: () => k > 0.4 && this.level > 0 && this.near.shapes < 3 && !this.near.busy && this.near.shape(this.near.shapes),
       hand: () => this.near.hands < 1 + Math.min(1, this.level) && !this.near.busy && this.near.hand(),
       steps: () => { const b = this.behind(rnd(2.5, 4)), r = P.roomAt(b.x, b.z); if (!r) return false; this.om.push({ run: 'steps', t: 0, x: b.x, z: b.z, n: 0, a: rnd(0, 6.28) }); return true; } };
     const list = Object.keys(O).sort((a, b) => (this.used[a] || 0) - (this.used[b] || 0) + rnd(-0.4, 0.4)); for (const n of list) if (O[n]()) { this.used[n] = (this.used[n] || 0) + 1; this.lastOmen = n; return true; } return false;
