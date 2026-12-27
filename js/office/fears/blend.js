@@ -237,7 +237,7 @@ export class Blend {
 
   // ---------- what it may do ----------
   get risky() { return this.k > 0.45 && this.q.real && !this.main.facing; }                // from the second stage on, and only while it really hunts
-  tellIt(loud, x, z) { if (!this.risky || this.told > 0) return false; this.told = 4; const p = this.G.player.pos; this.main.hear(x === undefined ? p : { x, y: 0, z, level: 0 }, loud); return true; }
+  tellIt(loud, x, z) { if (this.second?.clash && this.main.state === 'hunt' || !this.risky || this.told > 0) return false; this.told = 4; const p = this.G.player.pos; this.main.hear(x === undefined ? p : { x, y: 0, z, level: 0 }, loud); return true; }
   learn() { const w = TRAITS[this.id]; if (!w || this.said.has('know')) return; this.said.add('know'); this.at(0.8, () => this.G.ui.say(w.know, 4.5)); }
   once(key, text, sound) { if (this.said.has(key)) return; this.said.add(key); this.G.ui.say(text, 4, sound); }
   at(secs, fn) { this.late.push([this.T + secs, fn]); }
@@ -279,7 +279,7 @@ export class Blend {
   update(dt, t) {
     uT.value = t; if (!this.main || !this.k && !this.fell) return; if (this.told > 0) this.told -= dt; for (const l of [...this.late]) if (t >= l[0]) { this.late.splice(this.late.indexOf(l), 1); l[1](); }
     const face = this.main.facing || this.main.state === 'grab'; if (face) { if (this.q.on) { this.q.on = this.q.real = false; this.hush(); } } else { this.here(dt); const h = this.q.real; if (h !== this.hunting) { this.hunting = h; h ? this.act.hunt?.(this, this.q) : this.act.calm?.(this, this.q); } }
-    this.act.every?.(this, dt, t, face); this.fallOn(dt);
+    if (!(this.second?.clash && this.main.state === 'hunt' && this.id === 'hush')) this.act.every?.(this, dt, t, face);      // clash: only one rule speaks at a time (see quieten() in director.js) this.fallOn(dt);
   }
   // for tests: a creature that walks from here to there, as far as this file can tell
   now(x, z, yaw = 0) { this.ghost = { x, z, yaw, pts: [{ x: x + Math.sin(yaw) * 6, z: z + Math.cos(yaw) * 6 }], i: 0, stop: -1, wait: 0 }; }

@@ -3,14 +3,18 @@
 //   H.begin(id, saved)              a night or a retry starts at this checkpoint      H.update(dt, t)  every frame
 //   H.offer(add)                    what E can do now (see usable() of the director)    H.busy  true while a scene needs the quiet to last: pace() waits for it
 //   H.given(n), H.door(n)           the thing number n has just been laid in the tray; the room is taken
-//   H.sign()                        after the third thing: across the changed floor once more, to your own desk, for the copy, and to the tray with it. It ends with D.free()
+//   H.sign()                        after the third thing: one reason to cross the changed floor once more. It ends with D.free()
+//   H.draw                          what this night has: { two, lift, last, late }
 // SCENES are seldom: two in a phase at most, never twice in a night, and what one night has shown the next one leaves for later. None of them is a danger, and none begins while something hunts.
-// Two things come every night, because the night is built on them: the warm kitchen (rest) and the signature. The clock on your picture runs backwards when something is about to be let loose: that is fair, and it can be learnt.
+// What a night is built on is drawn when it begins, and never the same twice running (draw): two of FIXED, one LIFT, one LAST (the reason to cross the changed floor once more). The same after a retry.
 // For tests: G.director.haunt.now('plan') starts one, true if it could; G.director.log has each as `haunt <id>`.
 import * as THREE from 'three';
 import * as P from './plan.js';
 const { clamp, ss } = P, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)], esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'), F = '"Helvetica Neue",Helvetica,Arial,sans-serif', W2 = 23.55;
-const PRINT = 24;                                                                                       // seconds for one page. It can be heard all over the floor
+const PRINT = 14;                                                                                       // seconds until the page is out. A few strokes, then it is silent, and that lasts longer
+// rest: a warm kitchen, for half a minute. door: your interview goes on without you. clock: the time runs backwards on your picture before something is let loose. row: chairs at the glass
+const FIXED = ['rest', 'door', 'clock', 'row'], LIFT = ['knock', 'inside', 'open', 'silent'], LAST = ['sign', 'copy', 'light'], SWITCH = V(0.016, 1.22, 10.75);
+const NIGHT = { draw: null };
 const ALBUM = [];                                                                                        // tonight's photographs. They outlive a retry, as film does
 
 // ---------- things ----------
@@ -34,7 +38,7 @@ const SCENES = [
   // the plan of the floor on somebody's screen, and a dot that moves when you move
   { id: 'plan', in: ['s1', 's2'], when: H => H.D.here('office') && !!H.screen(), go: H => H.plan() },
   // somebody sits at your desk, and types
-  { id: 'seat', in: ['s1', 's2'], when: H => !H.D.owned() && H.D.here('office', 'corridor') && H.D.far(P.START) > 6.5 && !H.D.sees(P.START.x, 1.1, P.START.z, 0.3), go: H => H.seat() },
+  { id: 'seat', in: ['s1', 's2'], when: H => !H.D.pair('double') && !H.D.owned() && H.D.here('office', 'corridor') && H.D.far(P.START) > 6.5 && !H.D.sees(P.START.x, 1.1, P.START.z, 0.3), go: H => H.seat() },
   // the last corridor, through the wall, before there is one
   { id: 'wall', in: ['floor', 's1', 's2'], when: H => H.p.pos.x > 21 && H.D.here('lobby', 'corridor'), go: H => H.wall() },
   // four photographs on the notice board
@@ -47,9 +51,10 @@ const SCENES = [
 
 export class Haunt {
   constructor(D) {
-    Object.assign(this, { D, album: ALBUM, wait: 14, n: 0, phase: '', hold: 0, plays: [], turns: 0, facing: 0, S: null, R: null, home: null, back: null, shot: null }); const S = D.G.scene, G = D.G; this.board = V(8.15, 1.48, 11.56); this.box = box(S);
+    Object.assign(this, { D, album: ALBUM, draw: null, wait: 14, n: 0, phase: '', hold: 0, plays: [], turns: 0, facing: 0, S: null, R: null, home: null, back: null, shot: null }); const S = D.G.scene, G = D.G; this.board = V(8.15, 1.48, 11.56); this.box = box(S);
     this.pics = [0, 1, 2, 3].map(i => { const q = paper(0.3, 0.2, 384, 256, S); q.m.position.set(this.board.x - 0.51 + i * 0.34, 1.52 + (i % 2) * 0.05, 11.573 + i * 0.001); q.m.rotation.z = [0.03, -0.05, 0.02, -0.02][i]; return q; });
     this.map = paper(0.01, 0.01, 640, 384, S); this.copy = paper(0.01, 0.01, 420, 594, S);                    // only their pictures are used: on the screens, and in the copier
+    this.plate = new THREE.Group(); { const w = new THREE.MeshStandardMaterial({ color: 0xcfcabb, roughness: 0.5 }), a = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.13, 0.085), w), b = this.rocker = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.075, 0.045), w), c = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.008, 0.008), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.25, 0.12) })); b.position.x = 0.007; b.rotation.z = 0.1; c.position.set(0.008, 0.052, 0); a.receiveShadow = true; this.plate.add(a, b, c); this.plate.position.copy(SWITCH); this.plate.name = 'switch'; S.add(this.plate); }
     // the camera writes what the director says, unless this file has something better
     const pipe = G.pipe, was = pipe?.stamp?.bind(pipe); if (was) pipe.stamp = (a, b, lamp, calm) => { const L = this.lie; if (L?.line !== undefined) a = L.line; else if (this.back) { const s = Math.max(0, Math.floor(D.clock - this.back.t * 4)) % 86400, n = q => String(q).padStart(2, '0'); a = `${D.date} ${n(Math.floor(s / 3600))}:${n(Math.floor(s / 60) % 60)}:${n(s % 60)}`; } was(a, L?.unit || b, L?.lamp ?? lamp, calm); };
   }
@@ -59,7 +64,11 @@ export class Haunt {
   mark(id) { this.D.mark('haunt ' + id); }
   own() { return (this.D.result?.answers || []).filter(a => a.say); }
 
-  begin(id) {
+  // what this night has. Whatever last night had comes last
+  shuffle() { const was = this.D.store.get('draw', null) || {}, mix = L => L.slice().sort(() => Math.random() - 0.5), late = (L, w) => [...mix(L.filter(x => !w.includes(x))), ...mix(L.filter(x => w.includes(x)))], two = late(FIXED, was.two || []); return { two: [two[0], pick(two.slice(1, 3))], lift: late(LIFT, [was.lift])[0], last: late(LAST, [was.last])[0], late: rnd(-1.6, 2.2) }; }
+  has(x) { return this.draw.two.includes(x); }
+  begin(id, old) {
+    if (id === 'start') { NIGHT.draw = this.shuffle(); this.D.store.set('draw', NIGHT.draw); } else if (old?.draw) NIGHT.draw = old.draw; this.draw = NIGHT.draw ||= this.shuffle();
     this.phase = ''; this.wait = rnd(9, 16); this.D.man.visible = false; if (id === 'start') { ALBUM.length = 0; ALBUM.night = (ALBUM.night || 0) + 1; return; } if (this.D.used.has('photos')) this.pin();
   }
   update(dt, t) {
@@ -101,24 +110,24 @@ export class Haunt {
   pin() {
     const { D } = this, L = ALBUM.slice(0, 3); if (!L.length) return; const s = Math.floor(D.clock) + 420, n = q => String(q).padStart(2, '0'), late = `${n(Math.floor(s / 3600) % 24)}:${n(Math.floor(s / 60) % 60)}:${n(s % 60)}`;
     this.pics.forEach((q, i) => { const a = L[i], g = q.g; g.fillStyle = '#e4e1d8'; g.fillRect(0, 0, 384, 256); g.fillStyle = '#08090a'; g.fillRect(12, 12, 360, 204); if (a) g.drawImage(a.c, 0, 14, 384, 204, 12, 12, 360, 204); g.fillStyle = '#2a2c2e'; g.font = `500 22px ${F}`; g.fillText(a ? a.stamp : i === 3 ? late : '', 14, 244); q.t.needsUpdate = true; q.m.visible = !!a || i === 3; });
-    if (!this.said4) { this.said4 = { m: this.pics[1].m, at: this.board, out: V(0, 0, 1), look: 0, next: 0, secs: 6, say: `Photographs, from tonight. You, from behind, each from nearer. The last one is black, and dated ${late}.` }; D.papers.push(this.said4); }
+    if (!this.said4) { this.said4 = { m: this.pics[1].m, at: this.board, out: V(0, 0, 1), look: 0, next: 0, secs: 6, say: `The last one is dated ${late}.` }; D.papers.push(this.said4); }
   }
   photos() { this.pin(); this.snd('paper', { pos: this.board, gain: 0.8 }); return 0; }
 
   // ---------- a visitor, a wall, a box, doors ----------
-  speak(text, secs = 3.5) { for (const q of [V(13, 2.5, 12.4), V(8, 2.5, 5.8)]) this.snd('beep_soft', { pos: q, gain: 0.9, rate: 0.7 }); this.at(0.8, () => { this.snd('eyes_turn', { gain: 0.25 }); this.D.say(text, secs); }); }
+  speak(text, secs = 3.5) { for (const q of [V(13, 2.5, 12.4), V(8, 2.5, 5.8)]) this.snd('beep_soft', { pos: q, gain: 0.9, rate: 0.7 }); this.at(0.8, () => { this.snd('eyes_turn', { gain: 0.25 }); this.D.tell(text, secs); }); }
   visitor() { this.speak(`Desk ${P.MINE}. You have a visitor.`); this.at(6.2, () => this.snd('lift_groan', { pos: V(W2, 1.5, 19.6), gain: 1 })); this.at(8.4, () => this.speak('Your visitor knows the way.')); this.at(12.5, () => this.snd('lift_ding', { pos: V(W2, 2, 19), gain: 0.8 })); return 13; }
   wall() {
-    const z = 16.1, S = (x, o = {}) => this.snd('step_other', { pos: V(x, 0, z), gain: 1.2, ...o }); for (let i = 0; i < 9; i++) this.at(i * 0.62, () => S(40 - i * 1.55)); this.at(6.4, () => { if (this.D.here('lobby', 'corridor')) this.D.say('Somebody walks behind the wall. There is no behind. You have seen this house from the street.', 5); });
+    const z = 16.1, S = (x, o = {}) => this.snd('step_other', { pos: V(x, 0, z), gain: 1.2, ...o }); for (let i = 0; i < 9; i++) this.at(i * 0.62, () => S(40 - i * 1.55)); this.at(6.4, () => { if (this.D.here('lobby', 'corridor')) this.D.tell('On the drawings the house ends here.', 5); });
     this.at(9.6, () => { for (let i = 0; i < 3; i++) this.at(i * 0.55, () => this.snd('doctor_knock', { pos: V(26.3, 1.4, z), gain: 1.1, rate: 0.8 })); }); return 13;
   }
   packed() {
     const { D, W } = this, q = V(W2, 2, 19), b = this.box; if (W.doors.lift2.k > 0.01) return false; b.position.set(W2, 0, 19.75); b.rotation.y = Math.PI + 0.3; b.visible = true; W.doors.lift2.show?.('7'); this.snd('lift_ding', { pos: q, gain: 1.4 }); this.at(0.8, () => D.liftDoor(1, 'lift2')); let look = 0, T = 0, shut = false;
-    this.plays.push(dt => { T += dt; const s = D.far(b.position) < 7 && D.sees(W2, 0.3, 19.7, 0.8); if (s) look += dt; if (look > 0.9 && !this.saidBox) { this.saidBox = true; D.say('Your box, with your mug in it. The one on your desk is still there.', 5); } if (!shut && (look > 5 || T > 26 || D.far(b.position) < 1.6)) { shut = true; D.liftDoor(0, 'lift2'); this.at(2.2, () => { b.visible = false; this.snd('lift_groan', { pos: q, gain: 0.9 }); }); this.at(5, () => { if (look > 0.9) D.say('This one has already gone down.', 3); }); } return !shut; }); return 12;
+    this.plays.push(dt => { T += dt; const s = D.far(b.position) < 7 && D.sees(W2, 0.3, 19.7, 0.8); if (s) look += dt; if (look > 0.9 && !this.saidBox) { this.saidBox = true; D.tell('Your box, with your mug in it. The one on your desk is still there.', 5); } if (!shut && (look > 5 || T > 26 || D.far(b.position) < 1.6)) { shut = true; D.liftDoor(0, 'lift2'); this.at(2.2, () => { b.visible = false; this.snd('lift_groan', { pos: q, gain: 0.9 }); }); } return !shut; }); return 12;
   }
   doors() {
     const D = this.D, L = Object.values(this.W.doors).filter(d => d.kind === 'door' && !d.hidden && !d.locked && d.k < 0.05 && !['last', 'out', 'hr'].includes(d.id) && D.far(d) > 3 && !D.sees(d.x, 1.2, d.z, 0.2)); if (L.length < 2) return false; for (const d of L) d.set(1, 99); let t = 0;
-    this.plays.push(dt => { const d = L.find(d => D.far(d) < 9 && D.sees(d.x, 1.2, d.z, 0.7)); if ((t += dt) > 90) return false; if (!d) return true; this.at(1.6, () => { d.set(0, 0.35); this.snd('door_office_close', { pos: V(d.x, 1, d.z), gain: 0.9, rate: 0.8 }); }); this.at(2.2, () => D.say('You had shut them.', 2.5)); return false; }); return 0;
+    this.plays.push(dt => { const d = L.find(d => D.far(d) < 9 && D.sees(d.x, 1.2, d.z, 0.7)); if ((t += dt) > 90) return false; if (!d) return true; this.at(1.6, () => { d.set(0, 0.35); this.snd('door_office_close', { pos: V(d.x, 1, d.z), gain: 0.9, rate: 0.8 }); }); return false; }); return 0;
   }
   // The text in the corner of your picture, for some seconds. What it knows is true
   camera() { const n = this.turns, L = [n > 3 ? `LOOKED BACK ${n} TIMES` : 'YOU DO NOT LOOK BACK', 'LOOK BACK NOW']; this.snd('beep_soft', { gain: 0.5, rate: 1.3 }); this.lie = { line: L[0] }; const y = this.p.yaw; this.at(3, () => { if (this.lie) { this.lie = { line: L[1], lamp: true }; this.snd('beep_soft', { gain: 0.5, rate: 1.3 }); } });
@@ -129,7 +138,7 @@ export class Haunt {
     const { D, W } = this, l = W.lamps.reduce((a, b) => (Math.hypot(b.x - P.START.x, b.z - P.START.z) < Math.hypot(a.x - P.START.x, a.z - P.START.z) ? b : a)), m = this.man(P.START.x, P.START.z - 0.05, Math.PI, -0.44); if (!m) return false; let T = 0, seen = 0; W.chairs?.[P.MINE]?.move(P.START.x, P.START.z + 0.1, Math.PI); W.light(l.n, 0.55, { rate: 10 }); this.snd('panel_on', { pos: V(l.x, l.y, l.z), gain: 0.9 }); this.snd('type', { pos: V(P.START.x, 0.8, P.START.z), gain: 1.2 }); D.zones[l.zone].hold = true;
     this.plays.push(dt => { T += dt; if (Math.random() < dt * 4 && T < 30) this.snd('type', { pos: V(P.START.x, 0.8, P.START.z), gain: 0.9 }); if (D.sees(P.START.x, 1.05, P.START.z, 0.75)) seen += dt; const d = D.far(P.START); if (d > 4.4 && T < 40 && D.fear.state !== 'hunt' && !(seen > 6)) return true;
       // it stops typing. Then the lamp
-      this.at(0.9, () => { W.light(l.n, 0, { rate: 40 }); D.zones[l.zone].hold = false; this.snd('panel_off', { pos: V(l.x, l.y, l.z), gain: 1 }); }); this.at(1.2, () => { m.visible = false; const c = W.chairs?.[P.MINE]; if (c) c.move(c.x, c.z, D.faceMe(c)); this.snd('chair_creak', { pos: V(P.START.x, 0.6, P.START.z), gain: 0.9 }); }); if (seen > 0.5) this.at(3.4, () => D.say('Your chair is warm.', 3)); return false; }); return 8;
+      this.at(0.9, () => { W.light(l.n, 0, { rate: 40 }); D.zones[l.zone].hold = false; this.snd('panel_off', { pos: V(l.x, l.y, l.z), gain: 1 }); }); this.at(1.2, () => { m.visible = false; const c = W.chairs?.[P.MINE]; if (c) c.move(c.x, c.z, D.faceMe(c)); this.snd('chair_creak', { pos: V(P.START.x, 0.6, P.START.z), gain: 0.9 }); }); if (seen > 0.5) this.at(3.4, () => D.tell('Your chair is warm.', 3)); return false; }); return 8;
   }
 
   // ---------- the plan of the floor ----------
@@ -146,69 +155,79 @@ export class Haunt {
   // ---------- going home ----------
   // From the chair to the lift nothing hunts, and nothing has happened yet. The floor lets you know that it has seen you get up, a little closer each time
   homing(dt) {
-    const { D, p, W } = this, H = this.home; if (D.G.phase !== 'floor' || D.step !== 'home') return; if (!H) { this.home = { t: 0, s: 0, cor: 0, lob: 0 }; return; } H.t += dt;
-    if (H.s === 0 && D.far(P.START) > 3.2) { H.s = 1; this.mark('home: your keys'); [0, 0.21, 0.5, 1.5].forEach(t => this.at(t, () => this.snd('type', { pos: V(P.SCREEN.x, 0.8, P.SCREEN.z), gain: 1.3 }))); this.at(0.3, () => { D.talk.show(['Did you forget', 'something?']); D.talk.wall = 14; }); }
-    if (D.here('corridor')) { H.cor += dt; if (H.s === 1 && H.cor > 0.8) { H.s = 2; this.mark('home: a lamp ahead of you'); D.wake(p.pos.x < 14 ? 'corrL' : 'corrW'); this.at(2.2, () => this.snd('step_other', { pos: V(p.pos.x < 14 ? 23 : 3, 0, 12.4), gain: 1.1 })); this.at(2.9, () => this.snd('step_other', { pos: V(p.pos.x < 14 ? 23.4 : 2.6, 0, 13.6), gain: 0.8 })); this.at(5.4, () => this.snd('door_office_close', { pos: V(24, 1, 11.5), gain: 0.7 })); } }
+    const { D, p, W } = this, H = this.home; if (D.G.phase !== 'floor' || D.step !== 'home') return; if (!H) { this.home = { t: 0, cor: 0, lob: 0, no: pick(['keys', 'lamp', 'rise']), far: rnd(2.6, 6), wait: rnd(0.6, 5), late: rnd(0, 3) }; return; }      // two of the three, and not at the same step H.t += dt;
+    if (H.no !== 'keys' && !H.keys && D.far(P.START) > H.far) { H.keys = 1; this.mark('home: your keys'); [0, 0.21, 0.5, 1.5].forEach(t => this.at(t, () => this.snd('type', { pos: V(P.SCREEN.x, 0.8, P.SCREEN.z), gain: 1.3 }))); this.at(0.3, () => { D.talk.show(['Did you forget', 'something?']); D.talk.wall = 14; }); }
+    if (D.here('corridor')) { H.cor += dt; if (H.no !== 'lamp' && !H.lamp && H.cor > H.wait) { H.lamp = 1; this.mark('home: a lamp ahead of you'); D.wake(p.pos.x < 14 ? 'corrL' : 'corrW'); this.at(2.2, () => this.snd('step_other', { pos: V(p.pos.x < 14 ? 23 : 3, 0, 12.4), gain: 1.1 })); this.at(2.9, () => this.snd('step_other', { pos: V(p.pos.x < 14 ? 23.4 : 2.6, 0, 13.6), gain: 0.8 })); this.at(5.4, () => this.snd('door_office_close', { pos: V(24, 1, 11.5), gain: 0.7 })); } }
     // Somebody gets up from your chair, and comes the way you came, step for step. It stands still while you look at where it is, and there is nobody there
-    const w = H.way ||= [], l = w.at(-1); if (H.s < 3 && (!l || D.far(l) > 0.62)) w.push({ x: p.pos.x, z: p.pos.z }); if (D.here('lobby') && H.s < 3) { H.s = 3; this.mark('home: somebody gets up'); this.snd('chair_roll', { pos: V(P.START.x, 0.5, P.START.z), gain: 1.6 }); let i = 0, T = -1.6; const more = [{ x: 22.7, z: 14.6 }, { x: 21.9, z: 16.4 }, { x: 21.2, z: 18 }];
+    const w = H.way ||= [], l = w.at(-1); if (!H.rise && (!l || D.far(l) > 0.62)) w.push({ x: p.pos.x, z: p.pos.z }); if (D.here('lobby')) H.lob += dt; if (H.no !== 'rise' && !H.rise && H.lob > H.late) { H.rise = 1; this.mark('home: somebody gets up'); this.snd('chair_roll', { pos: V(P.START.x, 0.5, P.START.z), gain: 1.6 }); let i = 0, T = -1.6; const more = [{ x: 22.7, z: 14.6 }, { x: 21.9, z: 16.4 }, { x: 21.2, z: 18 }];
       this.plays.push(dt => { T += dt; if (T < 0.44) return true; const q = w[i] || more[i - w.length]; if (!q || D.step !== 'home') return false; if (D.sees(q.x, 1.2, q.z, 0.6)) return true; if (D.far(q) < 1.6) return true; T = 0; i++; this.snd('step_other', { pos: V(q.x, 0, q.z), gain: 1.25 }); return true; }); }
   }
-  // on the way down: the floors go by as they should, and then there is one too many
-  down() { const L = this.W.doors.lift1; ['6', '5', '4', '3', '2'].forEach((f, i) => this.at(3.2 + i * 1.05, () => { L.show?.(f); this.snd('party_click', { gain: 0.25 }); })); this.at(10.9, () => { this.mark('home: a knock'); for (let i = 0; i < 3; i++) this.at(i * 0.62, () => this.snd('doctor_knock', { pos: V(21.15, 1.5, 19), gain: 1.2, rate: 0.75 })); }); this.at(13.4, () => { L.show?.('7'); this.D.say('Between the floors, somebody knocked.', 3); }); }
+  // on the way down the floors go by as they should. On some nights somebody knocks, between two of them
+  down(J) { const L = this.W.doors.lift1, how = this.draw.lift; ['6', '5', '4', '3', '2'].forEach((f, i) => this.at(3.2 + i * 1.05, () => { L.show?.(f); this.snd('party_click', { gain: 0.25 }); })); if (how === 'knock') this.at(10.9 + J, () => { this.mark('home: a knock'); for (let i = 0; i < 3; i++) this.at(i * 0.62, () => this.snd('doctor_knock', { pos: V(21.15, 1.5, 19), gain: 1.2, rate: 0.75 })); });
+    if (how === 'open') this.at(11.2 + J, () => { this.mark('home: you are not alone in here'); this.snd('dark_breath', { pos: V(20.8, 1.5, 20.1), gain: 0.7 }); }); this.at(13.4 + J, () => L.show?.('7')); }
 
   // ---------- the warm kitchen ----------
   // Once a night there is a place where nothing comes. It is true: while you are in there the night waits, for half a minute. And then it is taken from you
   resting(dt) {
     const { D, W, G } = this, R = this.R; if (G.phase !== 's2' || D.returned !== 2) return;
-    if (!R) { if (!D.here('kitchen') || D.used.has('rest')) return; this.R = { t: 0, s: 0, lamp: !D.owned() }; if (D.fear.state === 'hunt') D.fear.calm(); D.used.add('rest'); this.mark('rest'); this.hold = 24; D.beatT = 30; const l = W.lamps.find(q => q.zone === 'kitchen'); this.R.l = l; D.turn([['quiet', 26], ['omen', 0.8], ['quiet', 5], ['hunt', 0.48, 45], ['quiet', 17], ['omen', 0.8]]);
-      if (this.R.lamp) { l.lost = l.weak = false; W.light(l.n, 0.95, { rate: 5 }); D.zones.kitchen.on = true; D.zones.kitchen.hold = true; this.snd('panel_on', { pos: V(l.x, l.y, l.z), gain: 0.5 }); } this.snd('fridge', { pos: V(5, 1, 18.6), gain: 0.01 }); G.audio.alive?.(4); this.at(2.2, () => { if (D.here('kitchen')) D.say('It is warm in here. The coffee is fresh.', 3.5); }); return; }
+    if (!R) { if (!this.has('rest') || !D.here('kitchen') || D.used.has('rest') || D.hunted && !D.H.met) return; this.R = { t: 0, s: 0, lamp: !D.owned() }; if (D.fear.state === 'hunt') D.fear.calm(); D.used.add('rest'); this.mark('rest'); this.hold = 24; D.beatT = 30; const l = W.lamps.find(q => q.zone === 'kitchen'); this.R.l = l; D.turn([['quiet', 26], ['omen', 0.8], ['quiet', 5], ['hunt', 0.48, 45], ['quiet', 17], ['omen', 0.8]]);
+      if (this.R.lamp) { l.lost = l.weak = false; W.light(l.n, D.calm ? 0.95 : 0.8, { rate: 5 }); D.zones.kitchen.on = true; D.zones.kitchen.hold = true; this.snd('panel_on', { pos: V(l.x, l.y, l.z), gain: 0.5 }); } this.snd('fridge', { pos: V(5, 1, 18.6), gain: 0.01 }); G.audio.alive?.(4); this.at(2.2, () => { if (D.here('kitchen')) D.tell('It is warm in here. The coffee is fresh.', 3.5); }); return; }
     if (R.s > 1) return; R.t += dt; const inside = D.here('kitchen'); if (R.s === 0) D.fear.pressure = Math.min(D.fear.pressure, 0.3);
     if (R.s === 0 && (R.t > 21 || !inside && R.t > 5)) { R.s = 2; this.mark('rest is over'); D.zones.kitchen.hold = false; this.hold = 7; const q = inside ? D.back(1.8) : V(3, 1, 15);
       // a cup is put down, behind you. Then the hum you had stopped hearing stops
-      this.snd('give_tray', { pos: V(q.x, 0.9, q.z), gain: 0.8, rate: 1.5 }); this.at(1.5, () => { G.audio.hush(5); }); this.at(2.6, () => { if (inside) D.say('There are two cups now.', 3); }); this.at(4.6, () => { if (R.lamp && !D.owned()) { W.light(R.l.n, 0, { rate: 40 }); R.l.lost = true; } this.snd('panel_die', { pos: V(R.l.x, R.l.y, R.l.z), gain: 0.9 }); }); }
+      this.snd('give_tray', { pos: V(q.x, 0.9, q.z), gain: 0.8, rate: 1.5 }); this.at(1.5, () => { G.audio.hush(5); }); this.at(2.6, () => { if (inside) D.tell('There are two cups now.', 3); }); this.at(4.6, () => { if (R.lamp && !D.owned()) { W.light(R.l.n, 0, { rate: 40 }); R.l.lost = true; } this.snd('panel_die', { pos: V(R.l.x, R.l.y, R.l.z), gain: 0.9 }); }); }
   }
 
   // ---------- the tray ----------
   // The second time the lamp dips the chairs of the open office have come to the glass. They stand in a row and look in
   given(n) {
-    if (n !== 2 || this.D.used.has('row')) return; const D = this.D, L = (this.W.chairs || []).filter(c => c.kind === 'task' && !c.hidden && c.n !== P.MINE && D.far(c) > 3).sort((a, b) => Math.hypot(a.x - 16, a.z - 2) - Math.hypot(b.x - 16, b.z - 2)).slice(0, 4); if (L.length < 4) return;
+    if (n !== 2 || !this.has('row') || this.D.used.has('row')) return; const D = this.D, L = (this.W.chairs || []).filter(c => c.kind === 'task' && !c.hidden && c.n !== P.MINE && D.far(c) > 3).sort((a, b) => Math.hypot(a.x - 16, a.z - 2) - Math.hypot(b.x - 16, b.z - 2)).slice(0, 4); if (L.length < 4) return;
     this.at(1.5, () => { D.used.add('row'); L.forEach((c, i) => c.move(16.35, 1.15 + i * 0.78, Math.PI / 2)); this.mark('row'); this.snd('eyes_chair', { pos: V(16.2, 0.5, 2.3), gain: 1 }); });
   }
   // Your interview goes on without you. What is said through the door is what you said, until they come to a question that you were not asked
-  door() { const D = this.D, a = this.own().slice().sort(() => Math.random() - 0.5).slice(0, 2), q = V(19.3, 1.3, 2.3), say = (t, x) => this.at(t, () => { if (D.occ?.s === 'wait' || D.dead) { this.snd('o_talk', { pos: q, gain: 1 }); D.say(x, 2.7); } }); a.forEach((x, i) => say(0.4 + i * 2.9, `“${esc(x.short)}?” “${esc(x.say)}.”`)); say(6.3, '“And who is outside the door?”'); }
+  door() { if (!this.has('door')) return; const D = this.D, a = this.own().slice().sort(() => Math.random() - 0.5).slice(0, 2), q = V(19.3, 1.3, 2.3), say = (t, x) => this.at(t, () => { if (D.occ?.s === 'wait' || D.dead) { this.snd('o_talk', { pos: q, gain: 1 }); D.tell(x, 2.7); } }); a.forEach((x, i) => say(0.4 + i * 2.9, `“${esc(x.short)}?” “${esc(x.say)}.”`)); say(6.3, '“And who is outside the door?”'); }
 
   // ---------- the signature ----------
-  // Three things are back, and the door by the lifts is still a wall. One thing is left: your own desk, on the floor as it is now, and then the copier, which takes its time, the tray, and then the lifts
+  // Three things are back, and the door by the lifts is still a wall. One thing is left to do, on the floor as it is now, and it is another one each night:
+  // sign: at your own desk, with your back to all of it. copy: the copier has something for you. light: the last one out turns off the lights, and the switch is at the far end
   sign() {
-    const D = this.D; this.S = { s: 'go', t: 0, k: 0, lines: 0, on: false, lost: 0, try: 3 }; D.step = 'sign'; D.goal('Sign out.', 'Your own desk. The form is still open.'); D.talk.show(['One thing is', 'left to sign.']); D.talk.wall = 900; this.snd('beep_soft', { pos: V(P.SCREEN.x, 1, P.SCREEN.z), gain: 1.6 }); D.turn([['quiet', 15], ['omen', 0.8], ['quiet', 9], ['hunt', 0.55, 45], ['quiet', 15], ['omen', 0.9], ['quiet', 9]]);
+    const D = this.D, k = this.draw.last; this.S = { s: k === 'sign' ? 'go' : k, t: 0, k: 0, lines: 0, on: false, lost: 0, try: 3 }; D.step = 'sign'; this.mark('last: ' + k); const I = D.talk; I.wall = 900;
+    if (k === 'sign') { D.goal('Sign out.', 'Your own desk. The form is still open.'); I.show(['One thing is', 'left to sign.']); this.snd('beep_soft', { pos: V(P.SCREEN.x, 1, P.SCREEN.z), gain: 1.6 }); }
+    if (k === 'copy') { I.wall = 0; D.step = 'copy'; D.goal('Take your copy.', 'The copier, by the passage.'); this.sheet(); this.W.copier?.print(this.copy.t, 2.6); }
+    if (k === 'light') { D.goal('Last one out turns off the lights.', 'The switch is in the office, at the far end.'); I.show(['Last one out', 'turns off the lights.']); }
+    D.lead(); D.turn([['quiet', 10], ['omen', 0.8], ['quiet', 8], ['hunt', 0.55, 45], ['quiet', 15], ['omen', 0.9], ['quiet', 9]]);
   }
+  goalAt() { const k = this.S?.s; return !k ? null : k === 'copy' ? [16.6, 0, 7.65] : k === 'light' ? [0, 0, 10.7] : [P.START.x, 0, P.START.z]; }
   offer(add) {
     const S = this.S, D = this.D; if (!S) return; if (S.s === 'go' && D.step === 'sign') add(P.SCREEN.x, 1.06, P.SCREEN.z, 2.1, 'Sign out', () => this.write(), 0.6);
     if (S.s === 'copy' && S.t > PRINT + 0.5) { const c = this.W.copier?.pos || V(16.6, 0.9, 7.65); add(c.x, 0.85, c.z, 1.9, 'Take your copy', () => this.takeCopy(), 0.6); }
-    if (S.s === 'lay') { const t = this.W.tray.pos; add(t.x, t.y, t.z, 1.8, 'Lay it in the tray', () => this.lay(), 0.7); }
+if (S.s === 'light' && D.step === 'sign') add(SWITCH.x, SWITCH.y, SWITCH.z, 1.7, 'Turn off the lights', () => this.dark(), 0.6);
   }
   write() { const S = this.S, D = this.D, a = this.own(); S.s = 'write'; S.t = 0; this.mark('signing'); this.snd('type', { gain: 1 }); D.goal('Stay until it is signed.'); const pickd = a.slice().sort(() => Math.random() - 0.5).slice(0, 2);
-    S.text = [['Your answers stand.', 'Please confirm.'], ...pickd.map(x => [`${x.short}:`, `${x.say}.`]), ['You looked behind you', this.turns > 1 ? `${this.turns} times.` : 'too seldom.'], ['Please do not', 'look now.'], ['Signed.', 'Your copy is printing.']]; S.shown = -1; }
+    S.text = [['Your answers stand.', 'Please confirm.'], ...pickd.map(x => [`${x.short}:`, `${x.say}.`]), ['You looked behind you', this.turns > 1 ? `${this.turns} times.` : 'too seldom.'], ['Please do not', 'look now.'], ['Signed.', 'Thank you.']]; S.shown = -1; }
   signing(dt) {
     const S = this.S, { D, W } = this; if (!S || D.G.phase !== 's3') return; S.t += dt; const I = D.talk, hunted = D.fear.state === 'hunt';
-    if (S.s === 'go' || S.s === 'write' && D.far(P.START) > 2.3) { if (S.s === 'go' && (S.try -= dt) < 0) { S.try = 4; S.lost = W.path(this.p.pos.x, this.p.pos.z, P.START.x, P.START.z + 0.4) || D.far(P.START) < 2.5 ? 0 : S.lost + 4; if (S.lost > 24 || S.t > 420) { this.mark('it signed itself'); this.write(); S.k = 1; D.say('The form has signed itself.', 3.5); } } }
+    if (S.s === 'go' || S.s === 'write' && D.far(P.START) > 2.3) { if (S.s === 'go' && (S.try -= dt) < 0) { S.try = 4; S.lost = W.path(this.p.pos.x, this.p.pos.z, P.START.x, P.START.z + 0.4) || D.far(P.START) < 2.5 ? 0 : S.lost + 4; if (S.lost > 24 || S.t > 420) { this.mark('it signed itself'); this.write(); S.k = 1; D.tell('The form has signed itself.', 3.5); } } }
     if (S.s !== 'write') return; const near = D.far(P.START) < 1.9 || S.k >= 1; S.on = near && !hunted && S.k < 1;
     if (near) { S.k = Math.min(1, S.k + dt / 22); if (S.away) { S.away = 0; S.shown = -1; } const i = Math.min(S.text.length - 1, Math.floor(S.k * (S.text.length - 1) + 1e-6)); if (i !== S.shown) { S.shown = i; I.show(S.text[i]); I.wall = 900; this.snd('beep_soft', { pos: V(P.SCREEN.x, 1, P.SCREEN.z), gain: 0.5 }); this.cue(i); } } else if (!S.away && D.far(P.START) > 2.3) { S.away = 1; I.show(['Please', 'come back.']); I.wall = 900; this.snd('beep_bad', { pos: V(P.SCREEN.x, 1, P.SCREEN.z), gain: 1 }); }
-    if (S.k >= 1 && S.s === 'write') { S.s = 'copy'; S.t = 0; S.on = false; D.step = 'copy'; this.at(2.5, () => { I.wall = 3; }); this.sheet(); W.copier?.print(this.copy.t, PRINT); D.goal('Take your copy.', 'The copier, by the passage. It is not quick.'); D.turn([['quiet', 11], ['hunt', 0.6, 40], ['quiet', 14], ['omen', 0.8], ['quiet', 10], ['hunt', 0.66, 45], ['quiet', 14]]); this.mark('signed'); }
+if (S.k >= 1 && S.s === 'write') { this.S = null; D.step = 'wait'; this.at(2.5, () => { I.wall = 3; }); this.mark('signed'); this.at(2, () => D.free()); }
   }
   // what happens on the floor behind you while you stand there. It is heard, never shown, until you do what you were asked not to
   cue(i) {
     const { D, W } = this, back = V(P.START.x, 0.6, P.START.z + 4); if (i === 1) this.snd('eyes_chair', { pos: V(3.4, 0.5, 8), gain: 0.9 }); if (i === 2) this.snd('chair_roll', { pos: V(13, 0.5, 6), gain: 0.9 }); if (i === 3) { this.snd('step_other', { pos: back, gain: 0.9 }); this.at(0.8, () => this.snd('step_other', { pos: V(P.START.x, 0, P.START.z + 3), gain: 0.9 })); }
     if (i === 2) this.at(2, () => D.G.audio.near('o_pen', { gain: 0.6, side: -1 }));
-    if (i === 4) { D.G.audio.hush(4); const L = (W.chairs || []).filter(c => c.kind === 'task' && !c.hidden && c.n !== P.MINE); this.plays.push(() => { for (const c of L) if (!c.turned && !D.sees(c.x, 0.8, c.z, 0.35)) { c.turned = true; c.move(c.x, c.z, D.faceMe(c)); } return this.S.s === 'write'; }); this.at(1.4, () => D.G.audio.near('o_ear', { gain: 0.8, side: 1 })); const y = this.p.yaw; this.plays.push(() => { if (Math.cos(this.p.yaw - y) < 0) { this.mark('looked anyway'); this.at(0.8, () => D.say('They had all turned round to see.', 3)); return false; } return this.S.s === 'write'; }); }
+    if (i === 4) { D.G.audio.hush(4); const L = (W.chairs || []).filter(c => c.kind === 'task' && !c.hidden && c.n !== P.MINE); this.plays.push(() => { for (const c of L) if (!c.turned && !D.sees(c.x, 0.8, c.z, 0.35)) { c.turned = true; c.move(c.x, c.z, D.faceMe(c)); } return this.S?.s === 'write'; }); this.at(1.4, () => D.G.audio.near('o_ear', { gain: 0.8, side: 1 })); const y = this.p.yaw; this.plays.push(() => { if (Math.cos(this.p.yaw - y) < 0) { this.mark('looked anyway'); return false; } return this.S?.s === 'write'; }); }
   }
   sheet() { const D = this.D, q = this.copy, g = q.g; g.fillStyle = '#dcdad0'; g.fillRect(0, 0, 420, 594); g.fillStyle = '#23272a'; g.font = `600 25px ${F}`; g.fillText('EXIT INTERVIEW, COPY', 28, 62); g.fillRect(28, 78, 364, 3); g.font = `400 20px ${F}`; this.own().slice(0, 9).forEach((a, i) => g.fillText(`${a.short}: ${a.say}`.slice(0, 36), 28, 124 + i * 32)); g.font = `italic 34px "Snell Roundhand",Georgia,serif`; g.fillText('X', 40, 480); g.fillRect(28, 496, 300, 2); g.font = `400 17px ${F}`; g.fillText(`Signed ${D.stamp()}`, 28, 526); q.t.needsUpdate = true; }
-  takeCopy() { const D = this.D; if (this.W.copier?.sheet) this.W.copier.sheet.visible = false; this.snd('paper', { gain: 1 }); this.mark('took the copy'); D.say(`Signed ${D.stamp()}. It is your signature. You did not write it.`, 5); this.carry(true); }
-  // back to the tray with it. What you had laid there has been fetched
-  carry(now) { const D = this.D; this.S = { s: 'lay', t: 0 }; D.step = 'lay'; this.W.tray.empty?.(); D.goal('Lay it in the tray.', 'Form 7-C, the interview room.'); D.G.ui.kit('<b>Your copy</b>'); if (now) D.keep('s3', { copy: true }); D.turn([['quiet', 13], ['omen', 0.9], ['quiet', 9], ['hunt', 0.6, 45], ['quiet', 14]], true); }
-  lay() { const D = this.D; this.S = null; this.snd('give_tray', { pos: this.W.tray.pos, gain: 1 }); this.mark('laid it in the tray'); D.fear.calm(); D.step = 'wait'; D.goal(''); D.G.ui.kit(''); D.turn([['quiet', 30]]); this.at(1.2, () => D.say('The tray was empty. Somebody has fetched the rest.', 4)); this.at(1.6, () => this.snd('breaker', { pos: V(17.5, 1.5, 16), gain: 1.2 })); this.at(5, () => D.free()); }
+  takeCopy() { const D = this.D; this.S = null; if (this.W.copier?.sheet) this.W.copier.sheet.visible = false; this.snd('paper', { gain: 1 }); this.mark('took the copy'); D.tell(`Signed ${D.stamp()}. It is your signature. You did not write it.`, 5); D.free(); }
+  // One lamp after the other, from the lifts to you. And then somebody is grateful
+  dark() {
+    const { D, W } = this; this.S = null; D.step = 'wait'; D.goal(''); this.mark('turned off the lights'); this.rocker.rotation.z = -0.1; this.snd('breaker', { pos: SWITCH, gain: 0.6 }); if (!D.hunted) D.turn([['quiet', 30]]); const L = W.lamps.filter(l => l.zone !== 'exit' && !l.dead).sort((a, b) => b.x - a.x), Z = ['lobby', 'corrL', 'passage', 'corrE', 'se', 'ne', 'corrW', 'nw', 'sw'];
+    if (!D.owned()) { for (const z of Z) { const l = L.find(q => q.zone === z); D.zones[z].on = false; W.light(q => q.zone === z && q.goal > 0, D.calm ? 0.8 : 0.5, { rate: 30 }); this.at(0.5 + Z.indexOf(z) * 0.42, () => { W.light(z, 0, { rate: 36 }); this.snd('panel_off', { pos: V(l.x, l.y, l.z), gain: 1 }); }); } }
+    this.at(4.4, () => D.G.audio.hush(3)); this.at(6, () => { const q = D.back(1.3); this.snd('dark_whisper', { pos: V(q.x, 1.5, q.z), gain: 1 }); D.tell('“Thank you.”', 2.2); }); this.at(8.5, () => D.free());
+  }
   // The clock runs backwards for the last seconds before something is let loose. The first time it is said
-  warn(secs) { if (this.back || this.lie) return; this.back = { t: 0, left: secs }; this.mark('the clock runs backwards'); this.snd('o_tick', { gain: 1 }); for (let i = 1; i < secs; i++) this.at(i, () => { if (this.back) this.snd('o_tick', { gain: 0.8 }); }); if (!this.toldBack) { this.toldBack = true; this.at(1.2, () => this.D.say('The clock in your picture runs backwards.', 3)); } }
+  warn(secs) { if (!this.has('clock') || this.back || this.lie || this.warned > this.G.t) return false; this.warned = this.G.t + 60; this.back = { t: 0, left: secs }; this.mark('the clock runs backwards'); this.snd('o_tick', { gain: 1 }); for (let i = 1; i < secs; i++) this.at(i, () => { if (this.back) this.snd('o_tick', { gain: 0.8 }); }); return true; }
 }
 
 // the floor from above: walls, you, and whoever else

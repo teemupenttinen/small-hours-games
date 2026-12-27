@@ -241,11 +241,11 @@ void main(){ vec3 s = vec3(0.); for(int y = -1; y <= 1; y++) for(int x = -1; x <
 
 // Exposure and white balance as cheap camera firmware does them: slams shut on light, creeps open, overshoots and hunts. r gain, g mean, b speed, a warm(+)/cold(-) drift
 const METER = HEAD + /* glsl */`
-uniform sampler2D tC, tP; uniform float uDt, uSnap, uTime, uDay, uProt, uNight;
+uniform sampler2D tC, tP; uniform float uDt, uSnap, uTime, uDay, uProt, uNight, uTop;
 void main(){
   float s = 0., m = 0., w = 0., h1 = 0., h2 = 1e-4, w1 = 0., w2 = 1e-4; vec3 cs = vec3(0.);
   for(int y = 0; y < 14; y++) for(int x = 0; x < 20; x++){ vec2 u = (vec2(x,y)+.5)/vec2(20.,14.), c = u-.5; vec3 q = textureLod(tC,u,0.).rgb; float k = exp(-dot(c,c)*3.2), cool = 1.-smoothstep(.78,1.02,q.r/max(q.b,1e-4)), l = min(lum(q), mix(24., .8, cool)); s += log2(l+.0015)*k; m += l*k; w += k; { float b = min(l, 16.)*(1.-cool); h1 += b*b*b*k; h2 += b*b*k; b = min(lum(q), 12.)*cool; w1 += b*b*b*k; w2 += b*b*k; } cs += q/(1.+l*2.)*k; }
-  float avg = mix(exp2(s/w), m/w, .24), want = log2(clamp(.115*pow(avg/(avg+.010),.62)/max(avg,1e-4), .05, mix(7.5, 17., uNight))); { float top = log2(1.5/max(h1/h2, 1e-3)); want = min(want, mix(want, top, uProt*(1.-.7*uDay))); float wl = w1/w2; want = max(want, min(log2(4.2/max(wl,.01)), want+.9*smoothstep(.3,.8,wl)*(1.-uDay)*(1.-.5*uProt))); } vec4 p = textureLod(tP, vec2(.5), 0.);
+  float avg = mix(exp2(s/w), m/w, .24), want = log2(clamp(.115*pow(avg/(avg+.010),.62)/max(avg,1e-4), .05, mix(7.5, 17., uNight))); { float top = log2(1.5/max(h1/h2, 1e-3)); want = min(want, mix(want, top, uProt*(1.-.7*uDay))); float wl = w1/w2; want = max(want, min(log2(4.2/max(wl,.01)), want+.9*smoothstep(.3,.8,wl)*(1.-uDay)*(1.-.5*uProt))); } want = min(want, uTop); vec4 p = textureLod(tP, vec2(.5), 0.);
   float dark = clamp(want*.4, 0., 1.); want += .07*dark*sin(uTime*1.7+sin(uTime*.43)*3.);
   float wb = clamp(log2((cs.r+.002)/(cs.b+.002)), -1.2, 1.6);
   if(!(p.r > 0.) || uSnap > .5){ o = vec4(exp2(want), avg, 0., wb); return; }
@@ -458,7 +458,7 @@ export class Pipeline {
       motion: mat(MOTION, { tC: null, uPrevVP: M4(), uPx: V2(), uShutter: .5, uS: 1, uHandL: V2(), uHandR: V2(), uFloor: 0 }),
       down: mat(DOWN, { tC: null, uPx: V2(), uFirst: 0 }),
       up: mat(UP, { tC: null, tB: null, uPx: V2(), uMix: .6 }),
-      meter: mat(METER, { tC: null, tP: null, uDt: 0, uSnap: 1, uTime: 0, uDay: 0, uProt: .5, uNight: 0 }),
+      meter: mat(METER, { tC: null, tP: null, uDt: 0, uSnap: 1, uTime: 0, uDay: 0, uProt: .5, uNight: 0, uTop: 99 }),
       final: mat(FINAL, { uLook: new THREE.Vector4(...Object.values(LOOK)), tC: null, tB: null, tL: null, tE: null, uRes: V2(), uTime: 0, uFrame: 0, fExp: 0, fFade: 0, fWhite: 0, fShake: 0, fBreath: 0, fDread: 0, fDawn: 0, uNight: 0, uWild: 0 }),
       mode: mat(MODE, { tC: null, tP: null, tD: null, uSize: V2(), uKey: 1, uFrame: 0, uHit: new THREE.Vector4() }), clean: mat(CLEAN, { tC: null, tT: this.text(), uPx: V2(), uText: new THREE.Vector4() }), show: mat(SHOW, { uGrain: new THREE.Vector4(), tY: null, tK: null, uSize: V2(), uPlane: V2() }),
     };
@@ -603,7 +603,7 @@ export class Pipeline {
     this.dn.forEach((d, i) => { M.down.uniforms.tC.value = src.texture; M.down.uniforms.uPx.value.set(1 / src.width, 1 / src.height); M.down.uniforms.uFirst.value = i ? 0 : 1; this._pass(M.down, d); src = d; });
     for (let i = 4; i >= 0; i--) { M.up.uniforms.tC.value = src.texture; M.up.uniforms.tB.value = this.dn[i].texture; M.up.uniforms.uPx.value.set(1 / src.width, 1 / src.height); this._pass(M.up, this.up[i]); src = this.up[i]; }
 
-    M.meter.uniforms.tC.value = this.dn[2].texture; M.meter.uniforms.tP.value = rt.e0.texture; M.meter.uniforms.uDt.value = dt; M.meter.uniforms.uTime.value = t; M.meter.uniforms.uDay.value = this.now?.dawn ?? 0; M.meter.uniforms.uProt.value = .15 + .6 * Math.min(1, this.gi?.player.power ?? 0);   /* the torch is held back from clipping, a window with a beam in it is let go */ M.meter.uniforms.uSnap.value = this.snap > 0 ? 1 : 0; this.snap--;
+    M.meter.uniforms.tC.value = this.dn[2].texture; M.meter.uniforms.tP.value = rt.e0.texture; M.meter.uniforms.uDt.value = dt; M.meter.uniforms.uTime.value = t; M.meter.uniforms.uTop.value = this.top ?? 99; M.meter.uniforms.uDay.value = this.now?.dawn ?? 0; M.meter.uniforms.uProt.value = .15 + .6 * Math.min(1, this.gi?.player.power ?? 0);   /* the torch is held back from clipping, a window with a beam in it is let go */ M.meter.uniforms.uSnap.value = this.snap > 0 ? 1 : 0; this.snap--;
     { const to = this.night ? 1 : 0; this.dark = (this.dark || 0) + (to - (this.dark || 0)) * (1 - Math.exp(-dt * (to ? .9 : 5))); M.meter.uniforms.uNight.value = M.final.uniforms.uNight.value = this.dark; M.final.uniforms.uWild.value = this.wild ? 1 : 0; }   // no lamp of its own: the camera turns its gain right up, slowly
     this._pass(M.meter, rt.e1); [rt.e0, rt.e1] = [rt.e1, rt.e0];
 
