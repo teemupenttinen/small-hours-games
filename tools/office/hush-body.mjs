@@ -1,8 +1,8 @@
 // Sculpts what of a person is left in the listener (js/office/fears/hush.js) and writes assets/office/hush-body.bin: node tools/office/hush-body.mjs
-// One hand with its forearm, long, with thin skin, that holds the ruff open, and the face that lies behind the drum with its mouth open.
+// One hand with its forearm, long, with thin skin, that holds the ruff open.
 // The felt itself is folded in code (js/office/fears/hush-body.js). Built from distance functions, meshed with surface nets. Metres.
 // Hand: the wrist is 0, fingers along +y, the thumb at +x, the palm looks to +z. Straight here; the shader bends it.
-// File: u32 corners, u32 indices, i16 position x3 (/ 0.5 m), i8 normal x3, u8 occlusion, u16 indices, then 96 x 96 bytes of face: how far it stands out behind the skin (/ 0.075 m), row by row from below
+// File: u32 corners, u32 indices, i16 position x3 (/ 0.5 m), i8 normal x3, u8 occlusion, u16 indices
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -29,18 +29,6 @@ function hand(p) {
   return d + 0.0006 * Math.sin(p[1] * 900 + 3 * noise(p[0] * 120, p[1] * 60)) * ss(0.09, 0.12, p[1]) * ss(-0.002, -0.008, p[2]) * 0.6;
 }
 
-// ---------- the face behind the drum ----------
-function face(P) {
-  const p = [Math.abs(P[0]), P[1], P[2]]; let h = ell(P, [0, 0.022, -0.055], [0.069, 0.086, 0.088]); h = smin(h, ell(P, [0, -0.034, -0.030], [0.050, 0.062, 0.062]), 0.04);
-  h = smin(h, cone(p, [0.006, 0.026, 0.030], [0.043, 0.026, 0.012], 0.0095, 0.0085), 0.018); h = smin(h, cone(p, [0.043, -0.016, 0.012], [0.060, -0.004, -0.02], 0.0115, 0.010), 0.024);      // brow, cheekbones
-  h = smax(h, -ell(p, [0.029, 0.007, 0.040], [0.0185, 0.0135, 0.022]), 0.014); h = smin(h, ell(p, [0.029, 0.006, 0.0125], [0.0135, 0.0105, 0.0120]), 0.006);                               // lids, shut
-  h = smin(h, cone(P, [0, 0.018, 0.031], [0, -0.024, 0.052], 0.0062, 0.0098), 0.014); h = smin(h, ball(p, [0.0088, -0.027, 0.043], 0.0066), 0.008);
-  // the mouth is open: a broad jaw, square at the corners, the cheeks hollow, both rows of teeth against the skin
-  h = smin(h, cone(p, [0.056, -0.020, -0.018], [0.049, -0.082, -0.006], 0.0125, 0.0135), 0.024); h = smin(h, cone(p, [0.049, -0.082, -0.006], [0.018, -0.107, 0.016], 0.0135, 0.0135), 0.020); h = smin(h, cone(P, [-0.018, -0.107, 0.016], [0.018, -0.107, 0.016], 0.0135, 0.0135), 0.012);
-  h = smin(h, ell(P, [0, -0.064, 0.000], [0.046, 0.044, 0.030]), 0.018); h = smax(h, -ell(P, [0, -0.0685, 0.032], [0.0300, 0.0195, 0.040]), 0.006);
-  for (let i = 0; i < 4; i++) { const x = 0.0036 + i * 0.0069, z = 0.0345 - i * i * 0.0016; h = smin(h, ell(p, [x, -0.0515 + i * 0.0006, z - 0.004], [0.0034, 0.0066, 0.0060]), 0.0012); h = smin(h, ell(p, [x * 0.92, -0.0870 - i * 0.0004, z - 0.007], [0.0031, 0.0056, 0.0056]), 0.0012); }
-  return h;
-}
 function mesh(f, lo, hi, h, keep) {
   const N = [0, 1, 2].map(i => Math.ceil((hi[i] - lo[i]) / h) + 1), id = (i, j, k) => i + N[0] * (j + N[1] * k), F = new Float32Array(N[0] * N[1] * N[2]);
   const Q = 5; for (let k = 0; k < N[2]; k += Q) for (let j = 0; j < N[1]; j += Q) for (let i = 0; i < N[0]; i += Q) { const c = f([lo[0] + (i + Q / 2) * h, lo[1] + (j + Q / 2) * h, lo[2] + (k + Q / 2) * h]), near = Math.abs(c) < Q * h * 1.9; for (let z = k; z < Math.min(N[2], k + Q); z++) for (let y = j; y < Math.min(N[1], j + Q); y++) for (let x = i; x < Math.min(N[0], i + Q); x++) F[id(x, y, z)] = near ? f([lo[0] + x * h, lo[1] + y * h, lo[2] + z * h]) : c; }
@@ -53,8 +41,5 @@ function mesh(f, lo, hi, h, keep) {
   const map = new Int32Array(pos.length).fill(-1), out = { pos: [], nor: [], ao: [], idx: [] }; for (let t = 0; t < idx.length; t += 3) { const q = [idx[t], idx[t + 1], idx[t + 2]]; if (keep && !q.every(i => keep(pos[i]))) continue; for (const i of q) { if (map[i] < 0) { map[i] = out.pos.length; out.pos.push(pos[i]); out.nor.push(nor[i]); out.ao.push(ao[i]); } out.idx.push(map[i]); } } return out;
 }
 const m = mesh(hand, [-0.09, -0.32, -0.05], [0.10, 0.27, 0.075], 0.0036, p => p[1] > -0.31), n = m.pos.length, k = m.idx.length; if (n > 65535) throw new Error('too many corners');
-// how far the skin is pushed out: the face, and round it a tent, because skin does not follow every hollow
-const S = 96, R = 0.105, raw = new Float32Array(S * S), F = new Float32Array(S * S); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = (i / (S - 1) * 2 - 1) * R, y = (j / (S - 1) * 2 - 1) * R * 1.12 - 0.018; let z = 0.09; for (let q = 0; q < 90 && z > 0.004; q++) { const d = face([x, y, z]); if (d < 0.0002) break; z -= Math.max(0.0003, d * 0.8); } raw[j * S + i] = Math.max(0, z - 0.004); }
-const cell = 2 * R / (S - 1); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { let b = 0; for (let v = -20; v <= 20; v++) for (let u = -20; u <= 20; u++) { const a = i + u, c = j + v; if (a < 0 || c < 0 || a >= S || c >= S) continue; b = Math.max(b, raw[c * S + a] - Math.hypot(u, v) * cell * 2.6, raw[c * S + a] - 0.034 - Math.hypot(u, v) * cell * 0.40); } F[j * S + i] = b; }
-const buf = Buffer.alloc(8 + n * 10 + k * 2 + S * S); let o = 0; o = buf.writeUInt32LE(n, o); o = buf.writeUInt32LE(k, o); for (const p of m.pos) for (const v of p) o = buf.writeInt16LE(Math.round(v / 0.5 * 32767), o); for (const p of m.nor) for (const v of p) o = buf.writeInt8(Math.round(clamp(v, -1, 1) * 127), o); for (const v of m.ao) o = buf.writeUInt8(Math.round(v * 255), o); for (const i of m.idx) o = buf.writeUInt16LE(i, o); for (const v of F) o = buf.writeUInt8(Math.round(clamp(v / 0.075) * 255), o);
-fs.writeFileSync(OUT, buf); console.log(n, 'corners', k / 3, 'triangles', (buf.length / 1024).toFixed(0) + ' kB, face up to', Math.max(...F).toFixed(3));
+const buf = Buffer.alloc(8 + n * 10 + k * 2); let o = 0; o = buf.writeUInt32LE(n, o); o = buf.writeUInt32LE(k, o); for (const p of m.pos) for (const v of p) o = buf.writeInt16LE(Math.round(v / 0.5 * 32767), o); for (const p of m.nor) for (const v of p) o = buf.writeInt8(Math.round(clamp(v, -1, 1) * 127), o); for (const v of m.ao) o = buf.writeUInt8(Math.round(v * 255), o); for (const i of m.idx) o = buf.writeUInt16LE(i, o);
+fs.writeFileSync(OUT, buf); console.log(n, 'corners', k / 3, 'triangles', (buf.length / 1024).toFixed(0) + ' kB');

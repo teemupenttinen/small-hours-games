@@ -1,12 +1,12 @@
 // What the listener (hush.js) is made of, and nothing of what it does: one long folded piece of felt that ends on both sides in a skin over a hoop, bent along 22 points; the hands that hold it;
 // the small drums that grow on the walls and turn to whatever makes a noise; and the things on the floor that make one.
-// The felt is folded here, in code. The hand and the face behind the drum come from tools/office/hush-body.mjs.
+// The felt is folded here, in code. Whoever is behind the skin is worked out in the shader. The hand comes from tools/office/hush-body.mjs.
 import * as THREE from 'three';
 import * as P from '../plan.js';
 import { skinTexture, TRIPLANAR } from '../../alien-body.js';
 const { clamp, lerp, ss, H } = P, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), TAU = Math.PI * 2, damp = (a, b, l, dt) => a + (b - a) * (1 - Math.exp(-l * dt));
 export const NB = 22, LONG = 2.05, NN = 8;                                                // points along it, metres from drum to drum, noises that are remembered
-const F = 22, FR = 32, NT = 256, HOOP = 0.238, FACE = 1.75, NF = 96, fold = x => Math.abs(Math.sin(x / 2)), g1 = (x, m, w) => Math.exp(-(((x - m) / w) ** 2)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), pleat = a => { const q = (a * FR / TAU) % 1; return Math.abs((q < 0 ? q + 1 : q) * 2 - 1); };
+const F = 22, FR = 32, NT = 256, HOOP = 0.238, fold = x => Math.abs(Math.sin(x / 2)), g1 = (x, m, w) => Math.exp(-(((x - m) / w) ** 2)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), pleat = a => { const q = (a * FR / TAU) % 1; return Math.abs((q < 0 ? q + 1 : q) * 2 - 1); };
 
 // ---------- the end of it: a skin drawn tight over a round hoop, in a ruff of stiff pleats. rho 0 where the skin is held .. 1 at the edge of the ruff -> [radius, how far back] ----------
 // k 1: the ruff stands out like a collar, 0: it is laid back along the neck. The skin itself is always bare
@@ -31,12 +31,10 @@ function felt() {
     if (j < R - 1) { const u = o, w = e * R * NT + j * NT + (i + 1) % NT, x = u + NT, y = w + NT; e ? idx.push(u, w, x, w, y, x) : idx.push(u, x, w, w, x, y); } }
   return { A, B, T, idx, n };
 }
-export function listenerGeometry(face) {
+export function listenerGeometry() {
   const { A, B, T, idx, n } = felt(), NR = 56, NA = 160, m = 2 * (NR + 1) * NA, a = new Float32Array(n * 3 + m * 3), b = new Float32Array(a.length), t = new Float32Array((n + m) * 4); a.set(A); b.set(B); t.set(T); let o = n;
-  // the skin, blank; and with the face pressed into it from behind. It is held at the hoop, so near the hoop it cannot follow
-  const N1 = NF - 1, soft = new Float32Array(NF * NF); for (let y = 0; y < NF; y++) for (let x = 0; x < NF; x++) { let t = 0, w = 0; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const q = face[clamp(y + v, 0, N1) * NF + clamp(x + u, 0, N1)], k = u || v ? 0.5 : 1; t += q * k; w += k; } soft[y * NF + x] = t / w / 255 * 0.075 * FACE; }
-  const at = (x, y) => { const u = clamp((x / (0.105 * FACE) * 0.5 + 0.5) * N1, 0, N1 - 0.01), v = clamp((y / (0.105 * FACE) * 0.5 + 0.5) * N1, 0, N1 - 0.01), i = u | 0, j = v | 0, f = u - i, g = v - j; return lerp(lerp(soft[j * NF + i], soft[j * NF + i + 1], f), lerp(soft[(j + 1) * NF + i], soft[(j + 1) * NF + i + 1], f), g); };
-  for (let e = 0; e < 2; e++) for (let j = 0; j <= NR; j++) for (let i = 0; i < NA; i++, o++) { const r = HOOP * j / NR, w = i / NA * TAU, x = Math.sin(w) * r, y = Math.cos(w) * r, h = at(e ? x : -x, y + 0.006) * ss(1, 0.80, j / NR), z = 0.007; a.set([x, y, e ? LONG - z : z], o * 3); b.set([x, y, e ? LONG - z + h : z - h], o * 3); t.set([e + 4, 1, h / 0.105, j / NR], o * 4); if (j < NR) { const u = o, v = n + e * (NR + 1) * NA + j * NA + (i + 1) % NA, X = u + NA, Y = v + NA; e ? idx.push(u, v, X, v, Y, X) : idx.push(u, X, v, v, X, Y); } }
+  // the skin, flat. What moves it is in the shader (skinAt)
+  for (let e = 0; e < 2; e++) for (let j = 0; j <= NR; j++) for (let i = 0; i < NA; i++, o++) { const r = HOOP * j / NR, w = i / NA * TAU, z = 0.007; for (const q of [a, b]) q.set([Math.sin(w) * r, Math.cos(w) * r, e ? LONG - z : z], o * 3); t.set([e + 4, 1, 0, j / NR], o * 4); if (j < NR) { const u = o, v = n + e * (NR + 1) * NA + j * NA + (i + 1) % NA, X = u + NA, Y = v + NA; e ? idx.push(u, v, X, v, Y, X) : idx.push(u, X, v, v, X, Y); } }
   const g = new THREE.BufferGeometry(); g.setIndex(new THREE.Uint32BufferAttribute(idx, 1)); g.setAttribute('position', new THREE.BufferAttribute(b, 3)); g.computeVertexNormals(); const nb = g.attributes.normal; g.deleteAttribute('normal'); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.computeVertexNormals(); g.setAttribute('cPos', new THREE.BufferAttribute(b, 3)); g.setAttribute('cNor', nb); g.setAttribute('tag', new THREE.BufferAttribute(t, 4)); g.boundingSphere = new THREE.Sphere(V(21, 1, 9), 60); return g;
 }
 
@@ -54,32 +52,48 @@ function posed(o, U, { pars, call, frag = '', color = '', rough = '', norm = '',
   const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }); d.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = (pars + '\n' + s.vertexShader).replace('#include <begin_vertex>', `vec3 objectNormal = vec3(0.,1.,0.), transformed = position; ${call}`); }; d.customProgramCacheKey = () => key + 'D'; return [m, d];
 }
 const SPINE = /* glsl */`
-uniform vec4 uSp[${NB}]; uniform vec3 uUp[${NB}]; uniform vec2 uOpen, uFace, uTrem, uPress; uniform float uT;
-attribute vec3 cPos, cNor; attribute vec4 tag; varying vec3 vL, vW; varying vec4 vG;
+uniform vec4 uSp[${NB}]; uniform vec3 uUp[${NB}]; uniform vec2 uOpen, uFace, uMaw, uTrem, uPress; uniform float uT;
+attribute vec3 cPos, cNor; attribute vec4 tag; varying vec3 vL, vW, vH; varying vec4 vG;
 void spine(float z, out vec3 c, out mat3 f){ float s = clamp(z/${LONG.toFixed(3)}, 0., 1.)*${NB - 1}., i = min(floor(s), ${NB - 2}.), u = s-i; int k = int(i); vec3 b = uSp[k].xyz, e = uSp[k+1].xyz, a = k > 0 ? uSp[k-1].xyz : 2.*b-e, g = k < ${NB - 2} ? uSp[k+2].xyz : 2.*e-b;
   c = .5*(2.*b+(e-a)*u+(2.*a-5.*b+4.*e-g)*u*u+(3.*b-a-3.*e+g)*u*u*u); vec3 t = normalize(e-a+2.*(2.*a-5.*b+4.*e-g)*u+3.*(3.*b-a-3.*e+g)*u*u+1e-6), y = mix(uUp[k], uUp[k+1], u); vec3 x = normalize(cross(y, t)+1e-6); y = cross(t, x); f = mat3(x, y, t); c += t*(z-clamp(z, 0., ${LONG.toFixed(3)})); }
 `;
+// How far the skin stands out at q, in metres. Nobody is ever seen behind it.
+// g: somebody leans against it, and one part of them can be guessed, a brow or a cheek, never two at once and never an edge. m: it is drawn in where a mouth is, by a breath that is yours; below 0 it is let out again
+const SKIN = /* glsl */`
+float hill(vec2 p, vec2 c, vec2 s){ p = (p-c)/s; return exp(-dot(p, p)); }
+float skinAt(vec2 q, float g, float m){ float rr = dot(q, q)/${(HOOP * HOOP).toFixed(5)}, h = -.016*m*(1.-rr);
+  if(g > .002){ vec2 a = vec2(sqrt(q.x*q.x+.0001), q.y); float who = hill(a, vec2(.052,.066), vec2(.046,.024))+.9*hill(q, vec2(0.,.026), vec2(.018,.040))+.9*hill(a, vec2(.074,-.004), vec2(.034,.030))+.6*hill(q, vec2(0.,-.135), vec2(.042,.026)); h += .014*g*who*hill(q, vec2(.062*sin(uT*.43), .03+.055*sin(uT*.31+1.)), vec2(.075)); }
+  float k = min(abs(m), 1.2); if(k > .002){ vec2 p = q-vec2(.002, -.022); float x = p.x/mix(.062, .078, k), hh = p.y > 0. ? mix(.019, .050, k) : mix(.022, .092, k), y = p.y/hh, r = pow(pow(abs(x), 2.3)+pow(abs(y), 2.3), 1./2.3), in_ = max(m, 0.);
+    h -= (m > 0. ? .060 : .018)*m*(1.-smoothstep(.05, 1.42, r))+.040*in_*exp(-.20*r*r);                                                                      // the jaw drops, and all the skin round it goes along
+    h += .0058*in_*pow(abs(cos((p.x+.0021*sin(p.x*150.+1.7))*3.14159/.0190)), .7)*exp(-pow((r-.80)/.17, 2.))*(1.-smoothstep(.50, .78, abs(x)))*(p.y > 0. ? 1. : .7); }       // drawn tight over teeth
+  return h*(1.-smoothstep(.55, 1., rr)); }
+`;
 const LAY = /* glsl */`{
   float e = mod(tag.x, 2.), kind = floor(tag.x*.5), op = e < .5 ? uOpen.x : uOpen.y, tr = e < .5 ? uTrem.x : uTrem.y, pr = e < .5 ? uPress.x : uPress.y, sg = e < .5 ? 1. : -1.; vec3 p, n;
-  if(kind > 1.5){ float fc = e < .5 ? uFace.x : uFace.y; p = mix(position, cPos, fc); n = normalize(mix(normal, cNor, clamp(fc, 0., 1.))); float ph = tag.w*34.-uT*52., am = (1.-tag.w*tag.w)*tr*(1.-.6*clamp(fc, 0., 1.)), w = (sin(ph)+.5*sin(position.x*61.+uT*39.)*sin(position.y*53.-uT*31.))*am; p.z += .0032*w; n.xy += normalize(position.xy+1e-5)*cos(ph)*am*.20*sg; n = normalize(n); }
+  vH = vec3(0.); if(kind > 1.5){ float g = e < .5 ? uFace.x : uFace.y, mw = e < .5 ? uMaw.x : uMaw.y, h = skinAt(position.xy, g, mw), d = .0015; vec2 gr = vec2(skinAt(position.xy+vec2(d, 0.), g, mw), skinAt(position.xy+vec2(0., d), g, mw))/d-h/d; vH = vec3(gr, h);
+    float ph = tag.w*34.-uT*52., am = (1.-tag.w*tag.w)*tr*(1.-.7*clamp(abs(mw)+g, 0., 1.)), w = (sin(ph)+.5*sin(position.x*61.+uT*39.)*sin(position.y*53.-uT*31.))*am; p = position; p.z += .0032*w-h*sg; gr -= normalize(position.xy+1e-5)*cos(ph)*am*.20; n = normalize(vec3(-gr, -sg)); }
   else { float k = clamp(op, 0., 1.); k = k*k*(3.-2.*k); p = mix(cPos, position, k); n = normalize(mix(cNor, normal, k)); float rf = smoothstep(.18, 1., tag.w); p.xy *= 1.+rf*max(op-1., 0.)*.35; float a = atan(position.x, position.y); p.z += rf*rf*tr*.006*sin(uT*37.+a*9.)*k; float s = e < .5 ? p.z : ${LONG.toFixed(3)}-p.z; s = mix(s, max(s, .003+.010*(kind > .5 ? 0. : 1.)), pr*step(.01, tag.w+(kind > .5 ? 1. : 0.))); p.z = e < .5 ? s : ${LONG.toFixed(3)}-s; }
   vec3 c; mat3 f; spine(p.z, c, f); transformed = c+f*vec3(p.xy, 0.); objectNormal = normalize(f*n); vL = position; vG = tag; vW = transformed; }`;
 
 export class Listener {
   constructor(group, bin) {
-    const dv = new DataView(bin), n = dv.getUint32(0, true), k = dv.getUint32(4, true), face = new Uint8Array(bin, 8 + n * 10 + k * 2, NF * NF); this.on = false;
-    this.sp = Array.from({ length: NB }, () => new THREE.Vector4()); this.up = Array.from({ length: NB }, () => V(0, 1, 0)); const U = this.U = { uSp: { value: this.sp }, uUp: { value: this.up }, uOpen: { value: new THREE.Vector2() }, uFace: { value: new THREE.Vector2() }, uTrem: { value: new THREE.Vector2() }, uPress: { value: new THREE.Vector2() }, uT: { value: 0 }, uSelf: { value: 0 }, tSkin: { value: skinTexture() } };
-    const [m, d] = posed({ color: 0xffffff, roughness: 0.95 }, U, { key: 'hush felt', pars: SPINE, call: LAY, frag: 'varying vec3 vL, vW; varying vec4 vG; uniform float uSelf; uniform vec2 uFace; uniform sampler2D tSkin;\n' + TRIPLANAR,
-      color: /* glsl */`float kd = floor(vG.x*.5+.01), px = length(fwidth(vL)), stp = 0., hoop = 0.; vec3 hc; vec4 sk = relief(tSkin, vL*9., normalize(vL+.01)); float fc = mod(vG.x, 2.) < .5 ? uFace.x : uFace.y;
-// parchment: dry, grey and yellow, fibres that lie every way, thumbed darker towards the hoop. Drawn tight over something it gets pale on the heights, and one sees into the hollows
+    const dv = new DataView(bin), n = dv.getUint32(0, true), k = dv.getUint32(4, true); this.on = false;
+    this.sp = Array.from({ length: NB }, () => new THREE.Vector4()); this.up = Array.from({ length: NB }, () => V(0, 1, 0)); const U = this.U = { uSp: { value: this.sp }, uUp: { value: this.up }, uOpen: { value: new THREE.Vector2() }, uFace: { value: new THREE.Vector2() }, uMaw: { value: new THREE.Vector2() }, uVeil: { value: 0 }, uTrem: { value: new THREE.Vector2() }, uPress: { value: new THREE.Vector2() }, uT: { value: 0 }, uSelf: { value: 0 }, tSkin: { value: skinTexture() } };
+    const [m, d] = posed({ color: 0xffffff, roughness: 0.95 }, U, { key: 'hush felt', pars: SPINE + SKIN, call: LAY, frag: 'varying vec3 vL, vW, vH; varying vec4 vG; uniform float uSelf, uVeil, uT; uniform sampler2D tSkin;\n' + TRIPLANAR,
+      color: /* glsl */`float kd = floor(vG.x*.5+.01), px = length(fwidth(vL)), stp = 0., hoop = 0.; vec3 hc; vec4 sk = relief(tSkin, vL*9., normalize(vL+.01));
+// parchment: dry, grey and yellow, fibres that lie every way, thumbed darker towards the hoop.
 if(kd > 1.5){ vec2 q = vL.xy; vec2 r1 = mat2(.80,.60,-.60,.80)*q, r2 = mat2(.42,-.91,.91,.42)*q, r3 = mat2(-.28,.96,-.96,-.28)*q; float cl = n3(vec3(r1*8., 1.))*.6+n3(vec3(r2*19., 3.))*.4, fi = (n3(vec3(r1*vec2(520.,46.), 2.))+n3(vec3(r2*vec2(470.,39.), 5.))+n3(vec3(r3*vec2(560.,52.), 9.)))/3., sp = smoothstep(.60,.78,n3(vec3(r1*31., 8.))*.55+n3(vec3(r3*73., 4.))*.45);
-  hc = mix(vec3(.238,.212,.142), vec3(.150,.133,.088), smoothstep(.2,.8,cl)); hc *= .72+.56*fi; hc = mix(hc, vec3(.095,.078,.048), sp*.5); hc *= 1.-.62*smoothstep(.62,1.,vG.w); float hi = clamp(vG.z, 0., 1.), on = clamp(fc, 0., 1.); hc *= mix(1., mix(.30, 1.28, smoothstep(.10, .60, hi)), on*(1.-smoothstep(.66,.95,vG.w))); }
+  hc = mix(vec3(.238,.212,.142), vec3(.150,.133,.088), smoothstep(.2,.8,cl)); hc *= .72+.56*fi; hc = mix(hc, vec3(.095,.078,.048), sp*.5); hc *= 1.-.62*smoothstep(.62,1.,vG.w); }
 else { hc = wool(vL, vG.y, kd > .5 ? smoothstep(.93,1.,vG.w)*n3(vL*44.) : smoothstep(.90,1.,vG.y)*n3(vL*44.), px);
   if(kd > .5){ hoop = 1.-smoothstep(.17,.20,vG.w); float an = atan(vL.x, vL.y); vec3 wd = mix(vec3(.115,.085,.055), vec3(.060,.044,.030), n3(vec3(an*7., vG.w*90., 1.)))*(.7+.6*n3(vec3(an*40., vG.w*300., 4.))); hc = mix(hc, wd, hoop); float f = fract(an*5.09296)-.5; stp = (1.-smoothstep(.030,.045,abs(f)))*smoothstep(.02,.03,vG.w)*(1.-smoothstep(.12,.13,vG.w))*step(.18, h13(vec3(floor(an*5.09296), vG.x, 2.))); hc = mix(hc, vec3(.40,.39,.37), stp); } }
 diffuseColor.rgb = hc;`, rough: 'roughnessFactor = kd > 1.5 ? .86 : mix(mix(.97, .62, hoop), .4, stp);',
       norm: 'metalnessFactor = stp*.8; if(kd > 1.5) normal = normalize(normal+(viewMatrix*vec4(sk.xyz*.10, 0.)).xyz); if(kd < 1.5 && hoop < .5 && px < .004){ vec3 q = vL; float e = .0011, h0 = hairs(q); vec3 gd = vec3(hairs(q+vec3(e,0,0)), hairs(q+vec3(0,e,0)), hairs(q+vec3(0,0,e)))-h0; normal = normalize(normal-(viewMatrix*vec4(gd, 0.)).xyz*.55*(1.-smoothstep(.0008,.004,px))); }',
-      glow: '{ float ed = 1.-saturate(dot(normal, normalize(vViewPosition))); reflectedLight.indirectDiffuse *= mix(.35, 1., vG.y)*(1.+(kd < .5 ? .5*ed*ed*ed : 0.)); reflectedLight.indirectDiffuse += diffuseColor.rgb*uSelf*(kd > 1.5 ? 1.9*(1.-.8*ed) : .35+.65*ed*ed); }' });
-    const g = this.mesh = new THREE.Mesh(listenerGeometry(face), m); g.customDepthMaterial = d; g.castShadow = g.receiveShadow = true; g.frustumCulled = false; g.name = 'hush'; group.add(g);
+      glow: /* glsl */`{ float ed = 1.-saturate(dot(normal, normalize(vViewPosition))); reflectedLight.indirectDiffuse *= mix(.35, 1., vG.y)*(1.+(kd < .5 ? .5*ed*ed*ed : 0.)); reflectedLight.indirectDiffuse += diffuseColor.rgb*uSelf*(kd > 1.5 ? 1.9*(1.-.5*ed) : .35+.65*ed*ed);
+  // the torch comes from where you look from and flattens every slope: so what leans up gets a little more of it and what leans down a little less, and a hollow is as dark as it is deep. No shadow is painted on
+  if(kd > 1.5){ float sl = (1.-.95*dot(vH.xy, vec2(.50, .85))/sqrt(1.+dot(vH.xy, vH.xy)))*mix(1., .14, smoothstep(.040, .110, -vH.z)); reflectedLight.directDiffuse *= sl; reflectedLight.indirectDiffuse *= sl; reflectedLight.directSpecular *= sl; reflectedLight.indirectSpecular *= sl; }
+  // the light finds the ends of it, and the hands. Of what is between them never more than a few pleats, somewhere
+  else { float far = min(vL.z, ${LONG.toFixed(3)}-vL.z), ve = mix(1., .035+.75*smoothstep(.63, .80, n3(vec3(vL.xy*3., vL.z*2.6+uT*.05))), uVeil*(kd > .5 ? .35 : smoothstep(.04, .26, far))); reflectedLight.directDiffuse *= ve; reflectedLight.indirectDiffuse *= ve; reflectedLight.directSpecular *= ve; reflectedLight.indirectSpecular *= ve; } }` });
+    const g = this.mesh = new THREE.Mesh(listenerGeometry(), m); g.customDepthMaterial = d; g.castShadow = g.receiveShadow = true; g.frustumCulled = false; g.name = 'hush'; group.add(g);
     // ---------- the hands
     const ip = new Int16Array(bin.slice(8, 8 + n * 6)), pos = new Float32Array(n * 3); for (let i = 0; i < pos.length; i++) pos[i] = ip[i] / 32767 * 0.5; const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); hg.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(bin.slice(8 + n * 6, 8 + n * 9)), 3, true)); hg.setAttribute('ao', new THREE.BufferAttribute(new Uint8Array(bin.slice(8 + n * 9, 8 + n * 10)), 1, true)); hg.setIndex(new THREE.BufferAttribute(new Uint16Array(bin.slice(8 + n * 10, 8 + n * 10 + k * 2)), 1));
     this.curl = new THREE.InstancedBufferAttribute(new Float32Array(2), 1); hg.setAttribute('iC', this.curl); const [hm, hd] = posed({ color: 0xffffff, roughness: 0.6 }, U, { key: 'hush hand', pars: 'attribute float ao, iC; varying vec3 vL, vN; varying float vAo;\n', call: '{ vL = position; vN = normal; vAo = ao; float K = iC*(1.-smoothstep(.046,.060,position.x)*smoothstep(.15,.12,position.y)*.75), a = position.y-.088; if(a > 0. && abs(K) > .01){ float g = K*min(a, .16), c = cos(g), s = sin(g); transformed.yz = vec2(.088+s/K-position.z*s, (1.-c)/K+position.z*c); objectNormal.yz = vec2(c*normal.y-s*normal.z, s*normal.y+c*normal.z); } }',
@@ -88,7 +102,7 @@ vec3 hc = mix(vec3(.46,.385,.325), vec3(.34,.265,.225), mo); hc = mix(hc, vec3(.
       rough: 'roughnessFactor = mix(clamp(.62-.25*(r1.w-.5), .35, .9), .97, sl);', norm: 'normal = normalize(normal+(viewMatrix*vec4(r1.xyz*.35+r2.xyz*.35, 0.)).xyz*(1.-sl));', glow: 'reflectedLight.indirectDiffuse *= vAo; reflectedLight.indirectSpecular *= vAo; reflectedLight.indirectDiffuse += diffuseColor.rgb*uSelf*.5;' });
     const h = this.hands = new THREE.InstancedMesh(hg, hm, 2); h.customDepthMaterial = hd; h.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.curl.setUsage(THREE.DynamicDrawUsage); h.castShadow = h.receiveShadow = true; h.frustumCulled = false; h.name = 'hush hands'; group.add(h);
     // an end: where its mouth is, which way it opens, which way its top points; open, trembling, pressed flat; hand: 0 along the neck, 1 holding the ruff, and where it feels about (reach)
-    this.ends = [0, 1].map(() => ({ p: V(), m: V(0, -1, 0), up: V(0, 0, 1), open: 0.9, openTo: 0.9, trem: 0, press: 1, face: 0, reach: 0, tuck: 0, at: V() })); this.show(false);
+    this.ends = [0, 1].map(() => ({ p: V(), m: V(0, -1, 0), up: V(0, 0, 1), open: 0.9, openTo: 0.9, trem: 0, press: 1, face: 0, maw: 0, reach: 0, tuck: 0, at: V() })); this.show(false);
   }
   show(on) { this.on = on; this.mesh.visible = this.hands.visible = on; }
   // bend it from one end to the other
@@ -99,7 +113,7 @@ vec3 hc = mix(vec3(.46,.385,.325), vec3(.34,.265,.225), mo); hc = mix(hc, vec3(.
     const M = 48, Q = this._l ||= new Float32Array(M + 1), z = this._z ||= V(); at(0, z); for (let i = 1; i <= M; i++) { at(i / M, q); Q[i] = Q[i - 1] + q.distanceTo(z); z.copy(q); } let j = 0; for (let i = 0; i < NB; i++) { const w = i / (NB - 1) * Q[M]; while (j < M - 1 && Q[j + 1] < w) j++; at((j + clamp((w - Q[j]) / (Q[j + 1] - Q[j] || 1))) / M, q); G[i * 3] = q.x; G[i * 3 + 1] = Math.max(q.y, 0.06 * ss(0, 0.12, Math.min(i, NB - 1 - i) / NB)); G[i * 3 + 2] = q.z; } this.len = Q[M];
     for (let i = 0; i < NB; i++) { const u = i / (NB - 1), y = this.up[i]; this.sp[i].set(G[i * 3], G[i * 3 + 1], G[i * 3 + 2], 1); y.copy(A.up).multiplyScalar(1 - ss(0, 1, u)).addScaledVector(B.up, ss(0, 1, u)); y.y += 1.1 * this.side * Math.sin(Math.PI * u) ** 2; const i0 = Math.max(0, i - 1) * 3, i1 = Math.min(NB - 1, i + 1) * 3; z.set(G[i1] - G[i0], G[i1 + 1] - G[i0 + 1], G[i1 + 2] - G[i0 + 2]).normalize(); y.addScaledVector(z, -y.dot(z)); if (y.lengthSq() < 1e-4) y.set(z.y, -z.x, 0.01); y.normalize(); }
     // held for a moment what the frames before had, so that nothing rolls over in one frame
-    for (const [k, f] of [['uOpen', 'open'], ['uTrem', 'trem'], ['uPress', 'press'], ['uFace', 'face']]) U[k].value.set(A[f], B[f]); this.handsOn(dt);
+    for (const [k, f] of [['uOpen', 'open'], ['uTrem', 'trem'], ['uPress', 'press'], ['uFace', 'face'], ['uMaw', 'maw']]) U[k].value.set(A[f], B[f]); this.handsOn(dt);
   }
   // the hand comes out from under the rim, its fingers over the edge; or it has let go and feels its way towards `at`
   handsOn() {
