@@ -1,0 +1,60 @@
+// Sculpts what of a person is left in the listener (js/office/fears/hush.js) and writes assets/office/hush-body.bin: node tools/office/hush-body.mjs
+// One hand with its forearm, long, with thin skin, that holds the ruff open, and the face that lies behind the drum with its mouth open.
+// The felt itself is folded in code (js/office/fears/hush-body.js). Built from distance functions, meshed with surface nets. Metres.
+// Hand: the wrist is 0, fingers along +y, the thumb at +x, the palm looks to +z. Straight here; the shader bends it.
+// File: u32 corners, u32 indices, i16 position x3 (/ 0.5 m), i8 normal x3, u8 occlusion, u16 indices, then 96 x 96 bytes of face: how far it stands out behind the skin (/ 0.075 m), row by row from below
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../assets/office/hush-body.bin');
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = a => Math.hypot(a[0], a[1], a[2]), nrm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k], clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); }, mir = a => [-a[0], a[1], a[2]], TAU = Math.PI * 2;
+const hash = (i, j, k = 0) => { const s = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return s - Math.floor(s); }, noise = (x, y, z = 0) => { const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), f = x - i, g = y - j, h = z - k, q = t => t * t * (3 - 2 * t), a = q(f), b = q(g), c = q(h), l = o => lerp(lerp(hash(i, j, k + o), hash(i + 1, j, k + o), a), lerp(hash(i, j + 1, k + o), hash(i + 1, j + 1, k + o), a), b); return lerp(l(0), l(1), c); };
+const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; }, smax = (a, b, k) => -smin(-a, -b, k);
+const cone = (p, a, b, ra, rb) => { const ba = sub(b, a), pa = sub(p, a), h = clamp(dot(pa, ba) / dot(ba, ba)); return len(add(pa, ba, -h)) - lerp(ra, rb, h); }, ball = (p, c, r) => len(sub(p, c)) - r;
+const muscle = (p, a, b, ra, rm, rb, at = 0.4) => { const ba = sub(b, a), pa = sub(p, a), h = clamp(dot(pa, ba) / dot(ba, ba)), r = h < at ? lerp(ra, rm, Math.sin(h / at * Math.PI / 2)) : lerp(rb, rm, Math.cos((h - at) / (1 - at) * Math.PI / 2)); return len(add(pa, ba, -h)) - r; };
+const ell = (p, c, r) => { const q = sub(p, c), k0 = Math.hypot(q[0] / r[0], q[1] / r[1], q[2] / r[2]), k1 = Math.hypot(q[0] / r[0] ** 2, q[1] / r[1] ** 2, q[2] / r[2] ** 2); return k0 < 1e-6 ? -Math.min(...r) : k0 * (k0 - 1) / k1; };
+
+// ---------- the hand ----------
+// [how far up the palm, to which side, the three bones, how it is spread, how much it is bent already]
+const FING = [[0.098, 0.027, [0.066, 0.046, 0.034], 0.10, 0.10], [0.103, 0.008, [0.074, 0.052, 0.036], 0.01, 0.06], [0.098, -0.011, [0.069, 0.048, 0.035], -0.09, 0.12], [0.088, -0.028, [0.054, 0.036, 0.029], -0.22, 0.17]], TH = [[0.026, 0.022, 0.008], [0.060, 0.050, 0.020], [0.094, 0.070, 0.026], [0.124, 0.078, 0.027]].map(([y, x, z]) => [x, y, z]);
+function hand(p) {
+  let d; { const h = clamp((p[1] + 0.33) / 0.36), R = lerp(lerp(0.036, 0.0215, ss(0, 0.72, h)), 0.0195, ss(0.7, 1, h)), e = 1 + 0.22 * ss(0.4, 0.85, h); d = Math.max(Math.hypot(p[0] / e, (p[2] + 0.004 * (1 - h)) * 1.08) - R, p[1] - 0.03); }      // flat at the wrist d = smin(d, ball(p, [-0.017, -0.012, -0.011], 0.0095), 0.014);              // the bone at the wrist
+  for (const [x, y, z, X, Y, Z] of [[0.004, -0.15, 0.0135, 0.003, -0.01, 0.0165], [-0.007, -0.15, 0.0125, -0.006, -0.01, 0.0155]]) d = smin(d, cone(p, [x, y, z], [X, Y, Z], 0.0012, 0.0030), 0.007);                   // cords
+  for (const [a, b, r, q] of [[0.015, 0.0245, 0.0135, 0.0118], [0.002, 0.0075, 0.0145, 0.0122], [-0.010, -0.0115, 0.0135, 0.0116], [-0.017, -0.0275, 0.0125, 0.0104]]) d = smin(d, cone(p, [a, 0.018, 0], [b, 0.096, 0], r, q), 0.016);
+  d = smin(d, cone(p, [0.014, 0.018, 0.008], TH[1], 0.0145, 0.0125), 0.020); d = smin(d, cone(p, [-0.022, 0.020, 0.006], [-0.026, 0.065, 0.005], 0.0115, 0.0095), 0.016); d = smax(d, -ell(p, [0.001, 0.060, 0.026], [0.019, 0.034, 0.013]), 0.014);
+  let t = 9; for (let i = 0; i < 3; i++) { const r = [0.0112, 0.0096, 0.0086][i]; t = smin(t, muscle(p, TH[i], TH[i + 1], r, r * 0.9, r * (i === 2 ? 0.78 : 0.92), 0.15), 0.0016); if (i) t = smin(t, ball(p, TH[i], r * 1.06), 0.0025); } d = smin(d, t, 0.010);
+  for (const [y, x, L, sp, be] of FING) { let q = [x, y, 0], b = 0, f = cone(p, [x * 0.5, 0.02, -0.0125], add(q, [0, 0, -1], 0.0088), 0.0026, 0.0036); const r0 = x < -0.02 ? 0.0074 : 0.0086;
+    L.forEach((w, i) => { b += be; const dir = nrm([Math.sin(sp), Math.cos(sp) * Math.cos(b), Math.sin(b)]), e = add(q, dir, w), r = r0 * [1, 0.87, 0.74][i]; f = smin(f, muscle(p, q, e, r, r * 0.86, r * (i === 2 ? 0.74 : 0.9), 0.1), 0.0016); f = smin(f, ball(p, add(q, [0, 0, -1], 0.0012), r * 1.07), 0.0025);
+      if (i === 2) f = smin(f, ell(p, add(add(q, dir, w * 0.72), [0, 0, -1], r * 0.62), [r * 0.62, 0.0085, 0.0022]), 0.0014); q = e; }); d = smin(d, f, 0.008); }
+  return d + 0.0006 * Math.sin(p[1] * 900 + 3 * noise(p[0] * 120, p[1] * 60)) * ss(0.09, 0.12, p[1]) * ss(-0.002, -0.008, p[2]) * 0.6;
+}
+
+// ---------- the face behind the drum ----------
+function face(P) {
+  const p = [Math.abs(P[0]), P[1], P[2]]; let h = ell(P, [0, 0.022, -0.055], [0.069, 0.086, 0.088]); h = smin(h, ell(P, [0, -0.034, -0.030], [0.050, 0.062, 0.062]), 0.04);
+  h = smin(h, cone(p, [0.006, 0.026, 0.030], [0.043, 0.026, 0.012], 0.0095, 0.0085), 0.018); h = smin(h, cone(p, [0.043, -0.016, 0.012], [0.060, -0.004, -0.02], 0.0115, 0.010), 0.024);      // brow, cheekbones
+  h = smax(h, -ell(p, [0.029, 0.007, 0.040], [0.0185, 0.0135, 0.022]), 0.014); h = smin(h, ell(p, [0.029, 0.006, 0.0125], [0.0135, 0.0105, 0.0120]), 0.006);                               // lids, shut
+  h = smin(h, cone(P, [0, 0.018, 0.031], [0, -0.024, 0.052], 0.0062, 0.0098), 0.014); h = smin(h, ball(p, [0.0088, -0.027, 0.043], 0.0066), 0.008);
+  // the mouth is open: a broad jaw, square at the corners, the cheeks hollow, both rows of teeth against the skin
+  h = smin(h, cone(p, [0.056, -0.020, -0.018], [0.049, -0.082, -0.006], 0.0125, 0.0135), 0.024); h = smin(h, cone(p, [0.049, -0.082, -0.006], [0.018, -0.107, 0.016], 0.0135, 0.0135), 0.020); h = smin(h, cone(P, [-0.018, -0.107, 0.016], [0.018, -0.107, 0.016], 0.0135, 0.0135), 0.012);
+  h = smin(h, ell(P, [0, -0.064, 0.000], [0.046, 0.044, 0.030]), 0.018); h = smax(h, -ell(P, [0, -0.0685, 0.032], [0.0300, 0.0195, 0.040]), 0.006);
+  for (let i = 0; i < 4; i++) { const x = 0.0036 + i * 0.0069, z = 0.0345 - i * i * 0.0016; h = smin(h, ell(p, [x, -0.0515 + i * 0.0006, z - 0.004], [0.0034, 0.0066, 0.0060]), 0.0012); h = smin(h, ell(p, [x * 0.92, -0.0870 - i * 0.0004, z - 0.007], [0.0031, 0.0056, 0.0056]), 0.0012); }
+  return h;
+}
+function mesh(f, lo, hi, h, keep) {
+  const N = [0, 1, 2].map(i => Math.ceil((hi[i] - lo[i]) / h) + 1), id = (i, j, k) => i + N[0] * (j + N[1] * k), F = new Float32Array(N[0] * N[1] * N[2]);
+  const Q = 5; for (let k = 0; k < N[2]; k += Q) for (let j = 0; j < N[1]; j += Q) for (let i = 0; i < N[0]; i += Q) { const c = f([lo[0] + (i + Q / 2) * h, lo[1] + (j + Q / 2) * h, lo[2] + (k + Q / 2) * h]), near = Math.abs(c) < Q * h * 1.9; for (let z = k; z < Math.min(N[2], k + Q); z++) for (let y = j; y < Math.min(N[1], j + Q); y++) for (let x = i; x < Math.min(N[0], i + Q); x++) F[id(x, y, z)] = near ? f([lo[0] + x * h, lo[1] + y * h, lo[2] + z * h]) : c; }
+  const at = new Int32Array(F.length).fill(-1), pos = [], idx = [], C = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]], E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  for (let k = 0; k < N[2] - 1; k++) for (let j = 0; j < N[1] - 1; j++) for (let i = 0; i < N[0] - 1; i++) { const v = C.map(c => F[id(i + c[0], j + c[1], k + c[2])]), m = v.filter(x => x < 0).length; if (!m || m === 8) continue; let s = [0, 0, 0], n = 0; for (const [a, b] of E) if (v[a] < 0 !== v[b] < 0) { const t = v[a] / (v[a] - v[b]); for (let c = 0; c < 3; c++) s[c] += lerp(C[a][c], C[b][c], t); n++; } at[id(i, j, k)] = pos.length; pos.push([lo[0] + (i + s[0] / n) * h, lo[1] + (j + s[1] / n) * h, lo[2] + (k + s[2] / n) * h]); }
+  for (let k = 1; k < N[2] - 1; k++) for (let j = 1; j < N[1] - 1; j++) for (let i = 1; i < N[0] - 1; i++) { const a = F[id(i, j, k)] < 0; for (let c = 0; c < 3; c++) { const o = [[1, 0, 0], [0, 1, 0], [0, 0, 1]][c]; if (a === F[id(i + o[0], j + o[1], k + o[2])] < 0) continue; const u = [[0, 1, 0], [0, 0, 1], [1, 0, 0]][c], w = [[0, 0, 1], [1, 0, 0], [0, 1, 0]][c], q = (x, y) => at[id(i - u[0] * x - w[0] * y, j - u[1] * x - w[1] * y, k - u[2] * x - w[2] * y)], A = q(0, 0), B = q(1, 0), D = q(1, 1), G = q(0, 1); if (Math.min(A, B, D, G) < 0) continue; a ? idx.push(A, B, D, A, D, G) : idx.push(A, D, B, A, G, D); } }
+  const grad = p => { const e = h * 0.35; return nrm([f([p[0] + e, p[1], p[2]]) - f([p[0] - e, p[1], p[2]]), f([p[0], p[1] + e, p[2]]) - f([p[0], p[1] - e, p[2]]), f([p[0], p[1], p[2] + e]) - f([p[0], p[1], p[2] - e])]); };
+  for (const p of pos) for (let n = 0; n < 2; n++) { const g = grad(p), d = clamp(f(p), -h, h); for (let c = 0; c < 3; c++) p[c] -= g[c] * d * 0.9; }
+  const nor = pos.map(grad), ao = pos.map((p, i) => { let o = 0, w = 1; for (const s of [0.006, 0.014, 0.03, 0.06]) { o += w * Math.max(0, s - f(add(p, nor[i], s))) / s; w *= 0.8; } return clamp(1 - o * 0.42); });
+  const map = new Int32Array(pos.length).fill(-1), out = { pos: [], nor: [], ao: [], idx: [] }; for (let t = 0; t < idx.length; t += 3) { const q = [idx[t], idx[t + 1], idx[t + 2]]; if (keep && !q.every(i => keep(pos[i]))) continue; for (const i of q) { if (map[i] < 0) { map[i] = out.pos.length; out.pos.push(pos[i]); out.nor.push(nor[i]); out.ao.push(ao[i]); } out.idx.push(map[i]); } } return out;
+}
+const m = mesh(hand, [-0.09, -0.32, -0.05], [0.10, 0.27, 0.075], 0.0036, p => p[1] > -0.31), n = m.pos.length, k = m.idx.length; if (n > 65535) throw new Error('too many corners');
+// how far the skin is pushed out: the face, and round it a tent, because skin does not follow every hollow
+const S = 96, R = 0.105, raw = new Float32Array(S * S), F = new Float32Array(S * S); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = (i / (S - 1) * 2 - 1) * R, y = (j / (S - 1) * 2 - 1) * R * 1.12 - 0.018; let z = 0.09; for (let q = 0; q < 90 && z > 0.004; q++) { const d = face([x, y, z]); if (d < 0.0002) break; z -= Math.max(0.0003, d * 0.8); } raw[j * S + i] = Math.max(0, z - 0.004); }
+const cell = 2 * R / (S - 1); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { let b = 0; for (let v = -20; v <= 20; v++) for (let u = -20; u <= 20; u++) { const a = i + u, c = j + v; if (a < 0 || c < 0 || a >= S || c >= S) continue; b = Math.max(b, raw[c * S + a] - Math.hypot(u, v) * cell * 2.6, raw[c * S + a] - 0.034 - Math.hypot(u, v) * cell * 0.40); } F[j * S + i] = b; }
+const buf = Buffer.alloc(8 + n * 10 + k * 2 + S * S); let o = 0; o = buf.writeUInt32LE(n, o); o = buf.writeUInt32LE(k, o); for (const p of m.pos) for (const v of p) o = buf.writeInt16LE(Math.round(v / 0.5 * 32767), o); for (const p of m.nor) for (const v of p) o = buf.writeInt8(Math.round(clamp(v, -1, 1) * 127), o); for (const v of m.ao) o = buf.writeUInt8(Math.round(v * 255), o); for (const i of m.idx) o = buf.writeUInt16LE(i, o); for (const v of F) o = buf.writeUInt8(Math.round(clamp(v / 0.075) * 255), o);
+fs.writeFileSync(OUT, buf); console.log(n, 'corners', k / 3, 'triangles', (buf.length / 1024).toFixed(0) + ' kB, face up to', Math.max(...F).toFixed(3));
