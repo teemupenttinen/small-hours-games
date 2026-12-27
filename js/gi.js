@@ -421,7 +421,7 @@ export class GI {
     jump = Math.max(jump, Math.abs(glow - (this.glow || 0)) / (Math.max(glow, this.glow || 0) + 1.5)); this.glow = glow;
     I.tCookie.value = this.player.torch.map || this.white;
     // lamp sizes for the soft shadows
-    for (const b of this.beams.list) { const s = b.light.shadow; s.radius = 1.5 / (2 * Math.tan(b.light.angle)); s.intensity = s.camera.near; }
+    for (const b of this.beams.list) { const s = b.light.shadow; s.radius = (b.lamp || 1.5) / (2 * Math.tan(b.light.angle)); s.intensity = s.camera.near; }
     { const s = this.player.torch.shadow; s.radius = .13 / (2 * Math.tan(this.player.torch.angle)); s.intensity = s.camera.near; } W.moon.shadow.radius = .13;
     const m = W.moon, mm = m.shadow.map?.texture; I.tMoon.value = mm || this.white; I.uSM.value[3].copy(m.shadow.matrix); I.uMoonD.value.copy(m.position).sub(m.target.position).normalize(); I.uMoonC.value.set(m.color.r, m.color.g, m.color.b).multiplyScalar(mm ? m.intensity : 0);
     [W.lampLight, W.tvLight].forEach((l, i) => { const k = l ? l.intensity : 0; I.uPC.value[i].set(0, 0, 0); if (k > .001) { I.uPC.value[i].set(l.color.r, l.color.g, l.color.b).multiplyScalar(k); I.uPP.value[i].setFromMatrixPosition(l.matrixWorld); I.uPA.value[i].set(l.distance || 99, l.decay, 0, 0); } });
