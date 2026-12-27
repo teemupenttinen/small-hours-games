@@ -285,7 +285,7 @@ export class Blend {
   now(x, z, yaw = 0) { this.ghost = { x, z, yaw, pts: [{ x: x + Math.sin(yaw) * 6, z: z + Math.cos(yaw) * 6 }], i: 0, stop: -1, wait: 0 }; }
 }
 
-// ---------- the eleven ----------
+// ---------- the thirteen ----------
 const ACT = {
   // Lamps die as it comes under them and wake when it has gone. Only their light now (lamp.k) is touched, never what the story or a fear has asked of them: let go, and world.js brings them back by itself
   dark: {

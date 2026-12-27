@@ -6,7 +6,7 @@ Three first-person horror games seen through a body camera, on one engine.
 
 **The Way Home.** Your car has died, and home is a walk away through the forest, alone, at night. There is a cabin on the way. What you take from its cellar decides what follows you. About ten to fifteen minutes a night, with four different ones to survive.
 
-**Exit Interview.** Your last day at work, on an empty seventh floor. A form on your screen asks a few questions and works out what you are afraid of. Then the building becomes it. Give back three things and find the way out. Eleven different fears, two of them mixed in every night, about ten to fifteen minutes a night.
+**Exit Interview.** Your last day at work, on an empty seventh floor. Six questions on your screen work out what you are afraid of. Then the building becomes it. Give back three things and find the way out. Thirteen different fears, two of them mixed in every night, about eight to twelve minutes a night. Best alone, in the dark, with headphones.
 
 The buttons on the start screen switch between them.
 
@@ -81,11 +81,13 @@ Exit Interview lives in `js/office/` and is loaded only when chosen:
 - `world.js` colliders, doors, lamps, path-finding; `lights.js` two movable lamps
 - `rooms.js` the building; `props.js` what stands in it
 - `interview.js` the questions, and what the answers say about you
-- `director.js` the story, the pace, the endings
-- `fears/` the eleven nightmares, one file each; `base.js` is what they share, `blend.js` mixes two of them
+- `director.js` the story, the pace, the endings; `haunt.js` what the building does by itself, and the long silence
+- `fears/` the thirteen nightmares, one file each (some with a second file for bodies or paint); `base.js` is what they share, `blend.js` mixes two of them
 - `sound.js`
 
-Add `?mode=office` to start there, with `&cp=floor` (s1, s2, s3, exit) for a later part and `&fear=dark` (eyes, small, deep, tight, hound, party, doctor, fake, call, fall) to choose the nightmare, and `&second=deep` for the one mixed into it.
+Add `?mode=office` to start there, with `&cp=floor` (s1, s2, s3, exit) for a later part and `&fear=dark` (eyes, small, deep, tight, hound, party, doctor, fake, call, fall, hush, double) to choose the nightmare, and `&second=deep` for the one mixed into it.
+
+`tools/office/` holds the scripts that made its bodies and prints, and `tools/office/test/` a player that plays whole nights in a headless browser: `node night.mjs dark deep - keeps` (it needs Playwright; `SEED=7` for another night, `breaks` for somebody who breaks the rule).
 
 ## Credits
 
