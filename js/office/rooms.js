@@ -21,7 +21,7 @@ export function loadRooms(out) {
 // Wear is added in one shared shader patch, by place in the building: paths trodden into the carpet, dirt over the skirting, dust round the vents.
 // And the ceiling panels, which are no lights to three.js, are mirrored in whatever is smooth.
 const HEAD = /* glsl */`
-varying vec3 vRP; varying vec3 vRN; varying vec3 vRL; uniform sampler2D uNz;
+varying vec3 vRP; varying vec3 vRN; varying vec3 vRL; uniform float uLast; uniform sampler2D uNz;
 #if defined(R_FLOOR)
 uniform sampler2D uWear;
 #endif
@@ -63,6 +63,9 @@ vec3 rD = diffuseColor.rgb; float rOld = 1.-step(${EXIT_X}, vRP.x);
   float wx = abs(vRN.x) > .5 ? vRP.z : vRP.x, wo = abs(vRN.x) > .5 ? floor(vRP.x*4.+.5) : floor(vRP.z*4.+.5)+40.; wo = rHs(vec2(wo, vRN.x+vRN.z*2.)); vec3 ws = texture2D(uScuff, vec2((wx+wo*9.)*.25, clamp(vRP.y/2.6, .002, .998))).rgb*rOld, wn = texture2D(uNz, vec2(wx*.31+wo, vRP.y*.31)).rgb, wq = texture2D(uNz, vec2(wx*.083+wo, vRP.y*.05)).rgb;
   rD *= .93+.14*wn.r; rD *= mix(vec3(1.), vec3(.965,.94,.88), wq.r*rOld); float wd = exp(-max(vRP.y-.06, 0.)*11.)*(.25+.5*wn.r)*rOld+.02, wt = exp(-(2.6-vRP.y)*9.)*(.06+.16*wn.b)*rOld; rD *= 1.-wd*vec3(.75,.82,.9)-wt*vec3(.8,.85,.95); rD *= 1.-.05*smoothstep(.66,.95,wn.b)*smoothstep(2.6,.9,vRP.y)*smoothstep(.45,.7,wq.g)*rOld;
   rD = mix(rD, vec3(.45,.375,.21), ws.g*.85); rD = mix(rD, vec3(.028,.027,.026), ws.r*.7); rD *= 1.-ws.b*vec3(.10,.13,.17); rFlat = .5*ws.b;
+  // the last corridor: old brown paint, a tide mark at the knee, wet below it, and runs that come down from the ceiling (uLast: 0 in calm mode)
+  float wL = uLast*smoothstep(26.2, 27.4, vRP.x), wF = 0.; if(wL > 0.) { float h = .34+.42*wq.g+.12*(wn.g-.5); wF = wL*(1.-smoothstep(h-.10, h, vRP.y)); float wm = (vRP.y-h)/.025, wM = wL*exp(-wm*wm), wr = texture2D(uNz, vec2(wx*.13+wo, vRP.y*.03)).g, wS = wL*smoothstep(.45, .95, texture2D(uNz, vec2(wx*.55+wo+.01*wn.g, vRP.y*.07)).b)*smoothstep(.48, .66, wr)*smoothstep(1.9-1.7*wr, 2.5, vRP.y);
+    rD *= mix(vec3(1.), vec3(.60,.55,.44), wL); rD *= 1.-wF*vec3(.52,.55,.6); rD *= 1.-.3*wM; rD *= 1.-wS*vec3(.30,.36,.44); rFlat = max(rFlat, wF*.6); }
 #endif
 #ifdef R_TILED
   { vec2 q = vec2(vRP.x+vRP.z, vRP.y); vec3 n = texture2D(uNz, q*.5).rgb, m = texture2D(uNz, vec2(q.x*.9, q.y*.12)).rgb; rD *= .93+.1*n.r; rD *= 1.-vec3(.18,.22,.32)*exp(-vRP.y*5.)*n.r; rD *= 1.-vec3(.05,.07,.10)*smoothstep(.55,.85,m.b); }
@@ -92,7 +95,7 @@ const ROUGH = /* glsl */`
   roughnessFactor = mix(roughnessFactor, .045, wet);
 #endif
 #ifdef R_WALL
-  roughnessFactor += (wn.r-.5)*.16-.2*ws.b;
+  roughnessFactor += (wn.r-.5)*.16-.2*ws.b; roughnessFactor = mix(roughnessFactor, .2, wF*.85);
 #endif
 #ifdef R_WOOD
   roughnessFactor += (texture2D(uNz, vec2(vRP.x+vRP.z, vRP.y)*.8).r-.5)*.22;
@@ -114,7 +117,7 @@ export function dress(m, kinds) {
 }
 export function makeMaterials(assets) {
   const R = assets.office.rooms, M = {}, tex = (c, srgb, k) => c && ((R.tex ||= {})[k] ||= canvasTexture(c, srgb, 8)), pic = k => R.pics[k];
-  shared = { uNz: { value: tex(R.pics.noise.map, false, 'noise') }, uWear: { value: tex(R.wear, false, 'wear') }, uScuff: { value: tex(R.scuff, false, 'scuff') }, uCar: { value: 0 }, uVent: { value: Array.from({ length: 16 }, () => V()) } };
+  shared = { uNz: { value: tex(R.pics.noise.map, false, 'noise') }, uWear: { value: tex(R.wear, false, 'wear') }, uScuff: { value: tex(R.scuff, false, 'scuff') }, uCar: { value: 0 }, uLast: { value: 0 }, uVent: { value: Array.from({ length: 16 }, () => V()) } };
   shared.uWear.value.wrapS = shared.uWear.value.wrapT = shared.uScuff.value.wrapT = THREE.ClampToEdgeWrapping;
   const std = (name, kinds, o = {}, from = name) => { const { ns = 1, tile = SURFACES[from]?.metres || 1, ...rest } = o, p = pic(from) || {}, m = new THREE.MeshStandardMaterial({ map: tex(p.map, true, from + '_d') || null, normalMap: tex(p.normalMap, false, from + '_n') || null, roughnessMap: tex(p.roughnessMap, false, from + '_r') || null, roughness: 1, metalness: 0, ...rest }); if (m.normalMap) m.normalScale.setScalar(ns); m.name = name; m.userData.tile = tile; M[name] = m; return dress(m, kinds); };
   std('carpet', 'FLOOR CARPET', { ns: 0.8 }); std('lino', 'FLOOR LINO GLOSS'); std('stone', 'FLOOR STONE GLOSS'); std('wetTile', 'TILED GLOSS', { ns: 0.9 }); std('wetFloor', 'FLOOR WET GLOSS');
@@ -213,7 +216,7 @@ export function* buildRooms(W) {
   const main = add(B); for (const m of main) if (['carpet', 'lino', 'stone', 'wetFloor', 'film'].some(k => m.name === 'static:' + k)) m.castShadow = false;
   const hid = add(veil), shown = add(open), last = W.doors.last; last.veil = k => { for (const m of hid) m.visible = k; for (const m of shown) m.visible = !k; last.leaf.visible = !k; last.hung?.(); }; last.veil(last.hidden);
   { const m = new THREE.Mesh(signs.geometry('sign'), M.sign = new THREE.MeshStandardMaterial({ map: canvasTexture(sheet.c), roughness: .42 })); m.receiveShadow = true; M.sign.name = 'sign'; M.sign.userData.tile = 1; W.scene.add(m); } yield;
-  lamps(W); city(W); W.dirty = 3; yield;
+  lamps(W); city(W); W.dirty = 3; W.lastWall = k => { shared.uLast.value = k; }; yield;
 }
 
 // ---------- windows ----------

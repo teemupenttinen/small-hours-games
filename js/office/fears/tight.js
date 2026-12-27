@@ -127,7 +127,7 @@ const SEG = 0.3, STANCE = { stand: 1.66, crouch: 1.12 };
 export class Tight extends Fear {
   static load() { return [async () => { try { await loadRelief(); } catch (e) { console.warn('tight: no reliefs', e); } cracks ||= crackMap(); }]; }
   constructor(scene, assets, world) {
-    super(scene, assets, world, INFO); COMMON.tRel.value = relief; COMMON.tCrk.value = cracks ||= crackMap(); COMMON.uTop.value = tops || new Array(8).fill(1);
+    super(scene, assets, world, INFO); this.ownLight = true; COMMON.tRel.value = relief; COMMON.tCrk.value = cracks ||= crackMap(); COMMON.uTop.value = tops || new Array(8).fill(1);
     const M = world.M, tile = n => M[n]?.userData.tile || 1, mats = Object.fromEntries(['paint', 'panel', 'wetTile', 'tiles'].map(n => [n, skinned(M[n])])), shade = shadowOf(); this.mats = [...Object.values(mats), shade]; this.skins = []; this.ceils = {}; this.patches = []; let row = 0;
     this.data = new Float32Array(COLS * ROWS * 4); this.rows = new THREE.DataTexture(this.data, COLS, ROWS, THREE.RGBAFormat, THREE.FloatType); this.rows.needsUpdate = true; COMMON.tRow.value = this.rows;
     // walls that can swell

@@ -97,7 +97,11 @@ const DECK = [
 ];
 
 // how far a sign over a door reaches, and where the lamps only live by failing: what is seen of a lit doorway from the dark is these
-const SIGN = 0.85, POOL = 0.97, SPILL = 0.1, HALL = ['corrW', 'corrE', 'corrL', 'lobby', 'passage'];
+const SIGN = 0.85, POOL = 0.97, SPILL = 0.1, WEAK = 14, HALL = ['corrW', 'corrE', 'corrL', 'lobby', 'passage'];
+// These show themselves as shapes against the wall, so it is not as dark for them
+const PALE = ['eyes', 'party', 'dark'];
+// the lamps of the last corridor: how bright, how badly they fail
+const TUBE = [[0.3, 0.8], [0, 0], [0.3, 0.86], [0, 0], [0.32, 0.25]];
 
 export class OfficeDirector {
   constructor(G) {
@@ -191,14 +195,24 @@ export class OfficeDirector {
   setPower(n, now) { this.power = n; const lost = (this.calm ? [0, 0.3, 0.5, 0.7, 0.88] : [0, 0.62, 0.7, 0.8, 0.9])[n]; for (const l of this.W.lamps) { const o = (l.n * 0.618 + MEM.lamp) % 1; l.lost = o < lost; l.weak = !l.lost && n > 0 && (o < lost + 0.16 || !this.calm && HALL.includes(l.zone)); l.out = false; } this.tone(true); this.idle(); if (this.owned()) return; for (const z in this.zones) if (this.zones[z].on) this.burn(z, true, now); this.lead(); }
   // what comes in from outside, and how far the camera opens. A fear that has its hands on either keeps it. top: see METER in render.js, log2 of the gain
   tone(now) {
-    const p = this.won ? 0 : this.power, k = this.calm ? 1 : [1, 0.42, 0.34, 0.28, 0.24][p], f = this.fear, W = this.W; this.G.pipe.top = this.calm || !p ? 99 : TOP[p] + (this.p.torchOn ? 0 : 1.6);
+    const p = this.won ? 0 : this.power, k = this.calm ? 1 : this.end ? 0.08 : [1, 0.42, 0.34, 0.28, 0.24][p], f = this.fear, W = this.W; this.G.pipe.top = this.calm || !p ? 99 : TOP[p] + (this.p.torchOn ? 0 : 1.6);
     if (f?.active && (f.amb || f.fogged || f.facing || f.state === 'hunt' || f.state === 'grab') && !now || this.owned()) return; if (Math.abs(W.amb.hemi - k) > 0.004) W.setAmbient({ hemi: k, env: k, moon: Math.sqrt(k) });
+  }
+  // The last corridor is the darkest place of all, unless the fear that waits there says that it brings its own light (f.ownLight = true: then lamps, torch and what comes in are as in the rest of the night)
+  get end() { return this.G.phase === 'exit' && !this.calm && !this.won && !this.fear?.ownLight; }
+  // Two lamps that fail, one over the door, nothing between. What a fear sets itself is its own from then on (l.goal is no longer what was put there); only none may be brighter than the rest of this night
+  tube() { for (const l of this.W.lamps) if (l.zone === 'exit' && !l.dead) { const k = TUBE[l.n - this.tube0()]; this.W.light(l.n, k[0], { rate: 3, flicker: k[1] }); l.mine = l.goal; } if (!this.owned()) this.W.setAmbient({ hemi: 0.08, env: 0.08, moon: 0.3 }); }
+  tube0() { return P.LAMPS.find(l => l.zone === 'exit').n; }
+  // it goes out behind you, piece by piece. There is no way back to walk
+  behind() {
+    if (!this.end) return; const x = this.p.pos.x; for (const l of this.W.lamps) { if (l.zone !== 'exit' || l.dead) continue; const most = this.fear.name === 'deep' && !TUBE[l.n - this.tube0()][0] ? 0.03 : 0.45; if (l.k > most) l.k = most; if (l.mine && l.goal === l.mine && x > l.x + 1.3 && l.x < 40) { l.mine = 0; this.W.light(l.n, 0, { rate: 30 }); this.sound('panel_die', { pos: V(l.x, l.y, l.z), gain: 0.9 }); } }
   }
   // The one point light there is hangs in the nearest sign, and seven or five metres of it made every corridor as light as day. The sign keeps half a metre of ceiling: the walls (0.9 m off) are the torch's.
   // Whoever has taken the light for itself (lampOwner; deep only remembers what it was) says its own distance. Every frame, after props.js has moved it
   // And the torch draws in: a pool that you aim, not a room that is lit. Most of the weak light round the pool is taken out of its lens (drawn), and half of what a wall gives back
   shade() {
-    { const t = this.p.torch, dark = !this.calm && !this.won && this.power > 0 && !['interview', 'out', 'menu'].includes(this.G.phase), a = dark ? POOL : 1.05; if (Math.abs(t.angle - a) > 1e-3) { t.angle = a; const L = t.userData.lens ||= [t.map, drawn(t.map)]; t.map = L[+dark]; } if (dark) this.p.fill.intensity *= 0.5; }
+    { const t = this.p.torch, dark = !this.calm && !this.won && this.power > 0 && !['interview', 'out', 'menu'].includes(this.G.phase), a = dark ? POOL : 1.05; if (Math.abs(t.angle - a) > 1e-3) { t.angle = a; const L = t.userData.lens ||= [t.map, drawn(t.map)]; t.map = L[+dark]; } if (dark) this.p.fill.intensity *= 0.5;
+      const end = dark && this.end, c = end ? 0xffb765 : 0xfff5ec; if (this.tint !== c) { this.tint = c; t.color.setHex(c); } if (end) { t.intensity = Math.min(t.intensity, WEAK); this.p.fill.intensity *= 0.4; } this.W.lastWall?.(this.calm || this.fear?.ownLight ? 0 : PALE.includes(this.fear?.name) ? 0.4 : 1); }
     const l = this.W.lampLight, taken = this.W.lampOwner || [this.fear, this.second].some(f => f?.name === 'deep' && f.lampWas); if (taken) { this.short = false; return; } const p = l.position, green = p.y > 2 && l.color.g > 0.9, on = green && !this.calm && !this.won && this.power > 0 && !['interview', 'out', 'menu'].includes(this.G.phase);
     if (on) { l.distance = SIGN; if (p.y < 2.28) p.y = 2.3; this.short = true; } else if (this.short) { this.short = false; if (green) { l.distance = 5; p.y = 2.23; } }
   }
@@ -399,9 +413,9 @@ export class OfficeDirector {
   // ---------- the door that was never there ----------
   openLast(now) { const d = this.W.lastDoor; if (!d.goal || now) { d.hide(false); d.locked = false; if (now) d.set(1, 99); else { this.at(0.4, () => this.sound('lift_ding', { pos: V(22, 2, 18.5), gain: 1.2 })); this.at(2, () => { d.set(1, 0.35); this.sound('door_office_open', { pos: V(d.x, 1, d.z), gain: 1.6, rate: 0.8 }); }); } } this.W.light('exit', 0, { rate: 99 }); this.W.light(P.LAMPS.find(l => l.zone === 'exit').n, 0.7, { rate: 3, flicker: 0.2 }); }
   enterExit(now) {
-    const d = this.W.lastDoor; this.phase('exit'); this.keep('exit'); this.step = 'face'; this.fear.calm(); this.H = null; this.goal(''); d.set(0, now ? 99 : 1.1); d.locked = true; if (!now) this.sound('door_office_close', { pos: V(d.x, 1, d.z), gain: 1.4 }); this.exitT = 0; this.at(now ? 0.3 : 1.6, () => { this.mixed = 0; this.second.second(0); this.blend.set(0.5); this.fear.face(); this.mark('face'); }); }
+    const d = this.W.lastDoor; this.phase('exit'); this.keep('exit'); this.step = 'face'; this.fear.calm(); this.H = null; this.goal(''); d.set(0, now ? 99 : 1.1); d.locked = true; if (!now) this.sound('door_office_close', { pos: V(d.x, 1, d.z), gain: 1.4 }); this.exitT = 0; for (const l of this.W.lamps) l.mine = 0; if (this.end) this.tube(); this.at(now ? 0.3 : 1.6, () => { this.mixed = 0; this.second.second(0); this.blend.set(0.5); this.fear.face(); this.mark('face'); }); }
   lastCorridor(dt) {
-    const f = this.fear, o = this.W.doors.out, p = this.p; this.exitT += dt; if (this.step === 'face' && f.facing && f.faced >= 1) { this.step = 'go'; this.mark('faced'); o.locked = false; this.G.audio.hush(2.4); this.at(2.4, () => { o.set(1, 0.5); this.sound('door_office_open', { pos: V(o.x, 1, o.z), gain: 1.4 }); this.goal('Go home.'); }); }
+    const f = this.fear, o = this.W.doors.out, p = this.p; this.exitT += dt; this.behind(); if (this.step === 'face' && f.facing && f.faced >= 1) { this.step = 'go'; this.mark('faced'); o.locked = false; this.G.audio.hush(2.4); this.at(2.4, () => { o.set(1, 0.5); this.sound('door_office_open', { pos: V(o.x, 1, o.z), gain: 1.4 }); this.goal('Go home.'); }); }
     if (this.step === 'face' && this.exitT > (MEM.deaths ? 6 : 26) && !this.told) { this.told = true; this.goal(f.info.face, this.words.hint); }
     if (this.step === 'go' && o.k > 0.5 && p.pos.x > 41.3) this.leave();
   }

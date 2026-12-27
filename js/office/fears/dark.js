@@ -219,7 +219,7 @@ export class Dark extends Fear {
   // everything that does not need the building is made here, a piece at a time, so that the constructor only has to put it together
   static load(out) { return [async () => { out.dark = await (await fetch('assets/office/dark-body.bin')).arrayBuffer(); for (const f of [() => unpack(out.dark), soot, shadow, smears, cardPicture]) { await new Promise(r => setTimeout(r, 0)); f(); } }]; }
   constructor(scene, assets, world) {
-    super(scene, assets, world, INFO); const B = this.body = new Body(assets); this.others = crowd(assets, B); scene.add(this.others.group); this.group.add(B.group); B.step = f => this.footfall(f);
+    super(scene, assets, world, INFO); this.ownLight = true; const B = this.body = new Body(assets); this.others = crowd(assets, B); scene.add(this.others.group); this.group.add(B.group); B.step = f => this.footfall(f);
     this.tide = tide(world); this.marks = marks(world, this.tide); this.shade = shade(); for (const q of [this.tide, this.marks, this.shade]) scene.add(q.mesh);
     // desk lamps: at the back corner of these desks, bent over to where one sits
     const at = [1, 7, 10, 16, 23].map(n => P.DESKS[n]).filter(Boolean).map(d => { const s = d.face ? -1 : 1, x = d.x + (d.x < P.DESKS[d.n ^ 1].x ? -1 : 1) * 0.6; return { x0: x, y0: this.top(x, d.z - s * 0.12, P.DESK.h), z0: d.z - s * 0.12, yaw: (s > 0 ? 0 : Math.PI) + (x > d.x ? -0.5 : 0.5) * s, x: d.seat.x, z: d.z + s * 1.3, desk: d }; }); { const y = this.top(22.35, 9.3, 0); if (y > 0.6 && y < 1) at.push({ x0: 22.35, y0: y, z0: 9.3, yaw: -0.9, x: 21.6, z: 10.2 }); }
