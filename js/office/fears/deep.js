@@ -370,7 +370,8 @@ export class Deep extends Fear {
   }
   // on another fear's night: a puddle, something in it, and it dries
   cameo(k = 0.5) {
-    if (this.active || this.cam || !this.G) return false; if (this.G.director?.first) Deep.tonight = new Set(); if (this.inrush(k)) return true;      // the first meeting is where a night begins const s = this.spotAhead(1.7, 3.6); if (!s) return false; const w = this.water; this.cam = { t: 0, x: s.x, z: s.z, k, yaw: Math.random() * 6.28, dur: 5.2 }; this.lamp = true; this.group.visible = true; this.wasWater = this.world.water; w.level = w.goal = 0.012; w.full = w.fullGoal = 0; w.pat.forEach(q => q.set(0, 0, 0, 0)); w.pat[0].set(s.x, s.z, 0.02, 0); w.pat[1].set(s.x + rnd(-0.5, 0.5), s.z + rnd(-0.5, 0.5), 0.02, 0); w.still(); w.walk(true); this.sound('drip', { x: s.x, y: 0.1, z: s.z }, 1); return true;
+    if (this.active || this.cam || !this.G) return false; if (this.G.director?.first) Deep.tonight = new Set(); if (this.inrush(k)) return true;   // the first meeting is where a night begins
+    const s = this.spotAhead(1.7, 3.6); if (!s) return false; const w = this.water; this.cam = { t: 0, x: s.x, z: s.z, k, yaw: Math.random() * 6.28, dur: 5.2 }; this.lamp = true; this.group.visible = true; this.wasWater = this.world.water; w.level = w.goal = 0.012; w.full = w.fullGoal = 0; w.pat.forEach(q => q.set(0, 0, 0, 0)); w.pat[0].set(s.x, s.z, 0.02, 0); w.pat[1].set(s.x + rnd(-0.5, 0.5), s.z + rnd(-0.5, 0.5), 0.02, 0); w.still(); w.walk(true); this.sound('drip', { x: s.x, y: 0.1, z: s.z }, 1); return true;
   }
   // The other fear of a mixed night: a film of water in patches, drips, and now and then the long shadow under it. No lamps, no legs, no picture: those belong to the main fear
   second(k = 0.5) {
