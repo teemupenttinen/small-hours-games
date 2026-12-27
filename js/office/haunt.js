@@ -1,0 +1,224 @@
+// Scenes of the story that belong to no fear. director.js runs the night; what is in here is what the building does with what you did and said tonight.
+//   const H = new Haunt(D)          in the director's constructor: makes its few things (a box, four photographs, a plan of the floor), so their shaders are ready
+//   H.begin(id, saved)              a night or a retry starts at this checkpoint      H.update(dt, t)  every frame
+//   H.offer(add)                    what E can do now (see usable() of the director)    H.busy  true while a scene needs the quiet to last: pace() waits for it
+//   H.given(n), H.door(n)           the thing number n has just been laid in the tray; the room is taken
+//   H.sign()                        after the third thing: across the changed floor once more, to your own desk, for the copy, and to the tray with it. It ends with D.free()
+// SCENES are seldom: two in a phase at most, never twice in a night, and what one night has shown the next one leaves for later. None of them is a danger, and none begins while something hunts.
+// Two things come every night, because the night is built on them: the warm kitchen (rest) and the signature. The clock on your picture runs backwards when something is about to be let loose: that is fair, and it can be learnt.
+// For tests: G.director.haunt.now('plan') starts one, true if it could; G.director.log has each as `haunt <id>`.
+import * as THREE from 'three';
+import * as P from './plan.js';
+const { clamp, ss } = P, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)], esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'), F = '"Helvetica Neue",Helvetica,Arial,sans-serif', W2 = 23.55;
+const PRINT = 24;                                                                                       // seconds for one page. It can be heard all over the floor
+const ALBUM = [];                                                                                        // tonight's photographs. They outlive a retry, as film does
+
+// ---------- things ----------
+const paper = (w, h, cw, ch, scene, rough = 0.6) => { const c = document.createElement('canvas'); c.width = cw; c.height = ch; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, roughness: rough, side: THREE.DoubleSide })); m.receiveShadow = true; m.visible = false; m.name = 'haunt'; scene.add(m); return { m, c, g: c.getContext('2d'), t }; };
+// the box from your desk. Somebody has been quicker than you
+function box(scene) {
+  const g = new THREE.Group(), card = new THREE.MeshStandardMaterial({ color: 0x8a6c48, roughness: 0.95, side: THREE.DoubleSide }), dark = new THREE.MeshStandardMaterial({ color: 0x1c2126, roughness: 0.9 }), add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const q = new THREE.Mesh(geo, m); q.position.set(x, y, z); q.rotation.set(rx, ry, rz); q.castShadow = q.receiveShadow = true; g.add(q); return q; }, w = 0.42, d = 0.32, h = 0.28;
+  for (const s of [-1, 1]) { add(new THREE.PlaneGeometry(w, h), card, 0, h / 2, s * d / 2); add(new THREE.PlaneGeometry(d, h), card, s * w / 2, h / 2, 0, 0, Math.PI / 2); add(new THREE.PlaneGeometry(w, 0.14), card, 0, h - 0.045, s * (d / 2 + 0.05), s * 1.05); } add(new THREE.BoxGeometry(w - 0.02, 0.12, d - 0.02), dark, 0, 0.13, 0);
+  add(new THREE.CylinderGeometry(0.041, 0.037, 0.095, 20), new THREE.MeshStandardMaterial({ color: 0xa8452e, roughness: 0.35 }), 0.11, 0.24, 0.05); add(new THREE.BoxGeometry(0.17, 0.12, 0.012), dark, -0.09, 0.25, -0.05, -0.2, 0.3); add(new THREE.BoxGeometry(0.2, 0.15, 0.03), new THREE.MeshStandardMaterial({ color: 0x2d4a3c, roughness: 0.6 }), 0.06, 0.25, -0.08, 0, -0.2, 0.1);
+  g.visible = false; g.name = 'your box'; scene.add(g); return g;
+}
+
+// ---------- the seldom ones ----------
+// in: phases. when: could it be noticed now. go: starts it; false = not possible after all, a number = seconds of quiet it needs
+const SCENES = [
+  // for a second and a half the picture is not from your camera. It is from one that stands behind you, and the text in the corner says whose it is
+  { id: 'feed', in: ['s2', 's3'], when: H => H.p.moving > 0.4 && H.p.stance === 'stand' && H.D.here('office', 'corridor'), go: H => H.feed() },
+  // the loudspeakers. The number of your desk
+  { id: 'visitor', in: ['floor', 's1'], when: H => H.D.here('office', 'corridor', 'passage', 'boss'), go: H => H.visitor() },
+  { id: 'packed', in: ['s1', 's2'], when: H => !H.D.ride && H.D.here('lobby', 'corridor') && H.p.pos.x > 15, go: H => H.packed() },
+  // the plan of the floor on somebody's screen, and a dot that moves when you move
+  { id: 'plan', in: ['s1', 's2'], when: H => H.D.here('office') && !!H.screen(), go: H => H.plan() },
+  // somebody sits at your desk, and types
+  { id: 'seat', in: ['s1', 's2'], when: H => !H.D.owned() && H.D.here('office', 'corridor') && H.D.far(P.START) > 6.5 && !H.D.sees(P.START.x, 1.1, P.START.z, 0.3), go: H => H.seat() },
+  // the last corridor, through the wall, before there is one
+  { id: 'wall', in: ['floor', 's1', 's2'], when: H => H.p.pos.x > 21 && H.D.here('lobby', 'corridor'), go: H => H.wall() },
+  // four photographs on the notice board
+  { id: 'photos', in: ['s2', 's3'], when: H => ALBUM.length > 1 && H.D.far(H.board) > 5 && !H.D.sees(H.board.x, 1.4, H.board.z, 0.3), go: H => H.photos() },
+  // every door on the floor, while you were in another room
+  { id: 'doors', in: ['s1', 's2'], when: H => H.D.here('archive', 'kitchen', 'server', 'boss'), go: H => H.doors() },
+  // the camera asks you to do something. It is the only thing on the floor that is on your side, or was
+  { id: 'camera', in: ['s1', 's2'], when: H => H.p.moving < 0.3 && H.D.here('office', 'corridor', 'archive', 'passage'), go: H => H.camera() },
+];
+
+export class Haunt {
+  constructor(D) {
+    Object.assign(this, { D, album: ALBUM, wait: 14, n: 0, phase: '', hold: 0, plays: [], turns: 0, facing: 0, S: null, R: null, home: null, back: null, shot: null }); const S = D.G.scene, G = D.G; this.board = V(8.15, 1.48, 11.56); this.box = box(S);
+    this.pics = [0, 1, 2, 3].map(i => { const q = paper(0.3, 0.2, 384, 256, S); q.m.position.set(this.board.x - 0.51 + i * 0.34, 1.52 + (i % 2) * 0.05, 11.573 + i * 0.001); q.m.rotation.z = [0.03, -0.05, 0.02, -0.02][i]; return q; });
+    this.map = paper(0.01, 0.01, 640, 384, S); this.copy = paper(0.01, 0.01, 420, 594, S);                    // only their pictures are used: on the screens, and in the copier
+    // the camera writes what the director says, unless this file has something better
+    const pipe = G.pipe, was = pipe?.stamp?.bind(pipe); if (was) pipe.stamp = (a, b, lamp, calm) => { const L = this.lie; if (L?.line !== undefined) a = L.line; else if (this.back) { const s = Math.max(0, Math.floor(D.clock - this.back.t * 4)) % 86400, n = q => String(q).padStart(2, '0'); a = `${D.date} ${n(Math.floor(s / 3600))}:${n(Math.floor(s / 60) % 60)}:${n(s % 60)}`; } was(a, L?.unit || b, L?.lamp ?? lamp, calm); };
+  }
+  get p() { return this.D.p; } get W() { return this.D.W; } get G() { return this.D.G; }
+  get busy() { return this.hold > 0 || !!this.S?.on; }
+  at(s, fn) { this.D.at(s, fn); } snd(n, o) { return this.D.sound(n, o); }
+  mark(id) { this.D.mark('haunt ' + id); }
+  own() { return (this.D.result?.answers || []).filter(a => a.say); }
+
+  begin(id) {
+    this.phase = ''; this.wait = rnd(9, 16); this.D.man.visible = false; if (id === 'start') { ALBUM.length = 0; ALBUM.night = (ALBUM.night || 0) + 1; return; } if (this.D.used.has('photos')) this.pin();
+  }
+  update(dt, t) {
+    const { D, p } = this; if (D.won || !D.fear) return; if (this.hold > 0) this.hold -= dt; if (D.dead) { this.uncut(); this.lie = this.back = null; return; }
+    if (this.back) { this.back.t += dt; if ((this.back.left -= dt) <= 0) this.back = null; }
+    // how often you have looked behind you since you got up. The form asks, and later it says it
+    const y = Math.abs(Math.atan2(Math.sin(p.yaw - this.facing), Math.cos(p.yaw - this.facing))); if (y > 2.3) { this.turns++; this.facing = p.yaw; } else if (y < 0.9 || p.moving > 0.5) this.facing += Math.atan2(Math.sin(p.yaw - this.facing), Math.cos(p.yaw - this.facing)) * Math.min(1, dt * 1.2);
+    for (const f of [...this.plays]) if (f(dt, t) === false) this.plays.splice(this.plays.indexOf(f), 1);
+    if (this.cut) this.cutting(dt); this.homing(dt); this.resting(dt); this.signing(dt); this.photo(dt);
+    // the seldom ones. Never on top of a small wrong thing (beatT), and those not on top of these
+    if (D.G.phase !== this.phase) { this.phase = D.G.phase; this.n = 0; this.wait = Math.max(this.wait, 7); } this.wait -= dt; if (this.wait > 0 || this.n > 1 || this.busy || !D.calmNow || D.step === 'home' || D.ride || D.beatT > 13) return; this.wait = 1.5;
+    const seen = D.store.get('haunted', []), L = SCENES.filter(s => !D.used.has(s.id) && s.in.includes(this.phase) && s.when(this)), fresh = L.filter(s => !seen.includes(s.id)); if (!L.length) return; const s = pick(fresh.length ? fresh : L); if (!this.start(s)) return;
+    D.store.set('haunted', [...seen.filter(i => i !== s.id), s.id].slice(-6)); this.n++; this.wait = rnd(26, 40);
+  }
+  start(s) { const r = s.go(this); if (r === false || r === undefined) return false; this.D.used.add(s.id); this.mark(s.id); this.hold = r; this.D.beatT = Math.max(this.D.beatT, r + 8); return true; }
+  now(id) { const s = SCENES.find(q => q.id === id); return !!s && this.start(s); }
+  man(x, z, yaw, y = 0) { const m = this.D.man; if (m.visible) return null; m.position.set(x, y, z); m.rotation.y = yaw; m.visible = true; return m; }
+
+  // ---------- another camera ----------
+  // a place `d` metres behind the player that has a clear view of them
+  behind(d, min) { const p = this.p, dx = Math.sin(p.yaw), dz = Math.cos(p.yaw); for (; d >= min; d -= 0.4) { const x = p.pos.x + dx * d, z = p.pos.z + dz * d; if (P.roomAt(x, z) && !this.W.blocked(x, 1.75, z, p.pos.x, 1.4, p.pos.z, 'light') && !this.W.blocked(x, 1.75, z, p.pos.x, 0.9, p.pos.z, 'sight')) return { x, z, d }; } return null; }
+  feed() {
+    const c = this.behind(5.4, 3), { G, p } = this; if (!c || this.D.man.visible) return false; this.cut = { ...c, t: 0 }; this.lie = { unit: 'BODY 5  X6039A12F' }; this.vm = p.vm.visible; p.vm.visible = false; G.pipe.cut?.(); if (!G.settings.calm) this.D.fault = 0.7; this.snd('party_click', { gain: 0.8 }); this.man(p.pos.x, p.pos.z, p.yaw + Math.PI);
+    this.at(2.6, () => this.snd('step_other', { pos: V(c.x, 0, c.z), gain: 0.9 })); return 9;
+  }
+  // it breathes, and it comes one step nearer while you look
+  cutting(dt) { const c = this.cut, p = this.p, cam = this.G.camera, m = this.D.man; c.t += dt; if (c.t > 1.35) return this.uncut(); m.position.set(p.pos.x, 0, p.pos.z); m.rotation.y = p.yaw + Math.PI; const k = ss(0.35, 1.1, c.t) * 0.7, dx = p.pos.x - c.x, dz = p.pos.z - c.z, l = Math.hypot(dx, dz) || 1; cam.position.set(c.x + dx / l * k, 1.74 + Math.sin(c.t * 5) * 0.012, c.z + dz / l * k); cam.rotation.set(-0.09, Math.atan2(-dx, -dz), 0.02 * Math.sin(c.t * 4), 'YXZ'); cam.updateMatrixWorld(true); }
+  uncut() { if (!this.cut) return; this.cut = null; this.lie = null; this.p.vm.visible = this.vm; this.D.man.visible = false; this.G.pipe.cut?.(); if (!this.G.settings.calm) this.D.fault = 0.6; }
+
+  // ---------- photographs ----------
+  // Three times tonight a picture is taken of you, from behind, each from nearer. One frame drawn small, off the screen, and developed on a canvas
+  photo(dt) {
+    const { D, p, G } = this; if (ALBUM.length > 2 || ALBUM.busy || !['floor', 's1', 's2'].includes(G.phase) || !D.calmNow || p.moving < 0.5 || p.stance !== 'stand' || D.man.visible || this.busy || (this.shotT = (this.shotT ?? 6) - dt) > 0) return; const i = ALBUM.length, c = this.behind([7, 4.2, 1.9][i], [4.5, 2.8, 1.5][i]); if (!c) { this.shotT = 1; return; } this.shotT = 45;
+    const R = G.renderer, w = 384, h = 232, rt = this.rt ||= new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: true }), cam = this.eye ||= new THREE.PerspectiveCamera(58, w / h, 0.05, 60), was = R.getRenderTarget(), au = R.shadowMap.autoUpdate, vm = p.vm.visible; cam.position.set(c.x, 1.78, c.z); cam.lookAt(p.pos.x, 1.25, p.pos.z); cam.updateMatrixWorld(true);
+    const stamp = `${D.stamp()}`, buf = new Uint16Array(w * h * 4), night = ALBUM.night, done = ok => { ALBUM.busy = false; if (ok && night === ALBUM.night && ALBUM.length < 3) ALBUM.push({ c: develop(buf, w, h, stamp), stamp }); }; this.man(p.pos.x, p.pos.z, p.yaw + Math.PI); p.vm.visible = false; R.shadowMap.autoUpdate = false; R.setRenderTarget(rt); R.render(G.scene, cam); R.setRenderTarget(was); R.shadowMap.autoUpdate = au; p.vm.visible = vm; D.man.visible = false; D.mark('photograph ' + (i + 1)); ALBUM.busy = true;
+    try { R.readRenderTargetPixelsAsync(rt, 0, 0, w, h, buf).then(() => done(true), () => done(false)); } catch { done(false); }
+  }
+  // up on the board, with the hour. The fourth is of later
+  pin() {
+    const { D } = this, L = ALBUM.slice(0, 3); if (!L.length) return; const s = Math.floor(D.clock) + 420, n = q => String(q).padStart(2, '0'), late = `${n(Math.floor(s / 3600) % 24)}:${n(Math.floor(s / 60) % 60)}:${n(s % 60)}`;
+    this.pics.forEach((q, i) => { const a = L[i], g = q.g; g.fillStyle = '#e4e1d8'; g.fillRect(0, 0, 384, 256); g.fillStyle = '#08090a'; g.fillRect(12, 12, 360, 204); if (a) g.drawImage(a.c, 0, 14, 384, 204, 12, 12, 360, 204); g.fillStyle = '#2a2c2e'; g.font = `500 22px ${F}`; g.fillText(a ? a.stamp : i === 3 ? late : '', 14, 244); q.t.needsUpdate = true; q.m.visible = !!a || i === 3; });
+    if (!this.said4) { this.said4 = { m: this.pics[1].m, at: this.board, out: V(0, 0, 1), look: 0, next: 0, secs: 6, say: `Photographs, from tonight. You, from behind, each from nearer. The last one is black, and dated ${late}.` }; D.papers.push(this.said4); }
+  }
+  photos() { this.pin(); this.snd('paper', { pos: this.board, gain: 0.8 }); return 0; }
+
+  // ---------- a visitor, a wall, a box, doors ----------
+  speak(text, secs = 3.5) { for (const q of [V(13, 2.5, 12.4), V(8, 2.5, 5.8)]) this.snd('beep_soft', { pos: q, gain: 0.9, rate: 0.7 }); this.at(0.8, () => { this.snd('eyes_turn', { gain: 0.25 }); this.D.say(text, secs); }); }
+  visitor() { this.speak(`Desk ${P.MINE}. You have a visitor.`); this.at(6.2, () => this.snd('lift_groan', { pos: V(W2, 1.5, 19.6), gain: 1 })); this.at(8.4, () => this.speak('Your visitor knows the way.')); this.at(12.5, () => this.snd('lift_ding', { pos: V(W2, 2, 19), gain: 0.8 })); return 13; }
+  wall() {
+    const z = 16.1, S = (x, o = {}) => this.snd('step_other', { pos: V(x, 0, z), gain: 1.2, ...o }); for (let i = 0; i < 9; i++) this.at(i * 0.62, () => S(40 - i * 1.55)); this.at(6.4, () => { if (this.D.here('lobby', 'corridor')) this.D.say('Somebody walks behind the wall. There is no behind. You have seen this house from the street.', 5); });
+    this.at(9.6, () => { for (let i = 0; i < 3; i++) this.at(i * 0.55, () => this.snd('doctor_knock', { pos: V(26.3, 1.4, z), gain: 1.1, rate: 0.8 })); }); return 13;
+  }
+  packed() {
+    const { D, W } = this, q = V(W2, 2, 19), b = this.box; if (W.doors.lift2.k > 0.01) return false; b.position.set(W2, 0, 19.75); b.rotation.y = Math.PI + 0.3; b.visible = true; W.doors.lift2.show?.('7'); this.snd('lift_ding', { pos: q, gain: 1.4 }); this.at(0.8, () => D.liftDoor(1, 'lift2')); let look = 0, T = 0, shut = false;
+    this.plays.push(dt => { T += dt; const s = D.far(b.position) < 7 && D.sees(W2, 0.3, 19.7, 0.8); if (s) look += dt; if (look > 0.9 && !this.saidBox) { this.saidBox = true; D.say('Your box, with your mug in it. The one on your desk is still there.', 5); } if (!shut && (look > 5 || T > 26 || D.far(b.position) < 1.6)) { shut = true; D.liftDoor(0, 'lift2'); this.at(2.2, () => { b.visible = false; this.snd('lift_groan', { pos: q, gain: 0.9 }); }); this.at(5, () => { if (look > 0.9) D.say('This one has already gone down.', 3); }); } return !shut; }); return 12;
+  }
+  doors() {
+    const D = this.D, L = Object.values(this.W.doors).filter(d => d.kind === 'door' && !d.hidden && !d.locked && d.k < 0.05 && !['last', 'out', 'hr'].includes(d.id) && D.far(d) > 3 && !D.sees(d.x, 1.2, d.z, 0.2)); if (L.length < 2) return false; for (const d of L) d.set(1, 99); let t = 0;
+    this.plays.push(dt => { const d = L.find(d => D.far(d) < 9 && D.sees(d.x, 1.2, d.z, 0.7)); if ((t += dt) > 90) return false; if (!d) return true; this.at(1.6, () => { d.set(0, 0.35); this.snd('door_office_close', { pos: V(d.x, 1, d.z), gain: 0.9, rate: 0.8 }); }); this.at(2.2, () => D.say('You had shut them.', 2.5)); return false; }); return 0;
+  }
+  // The text in the corner of your picture, for some seconds. What it knows is true
+  camera() { const n = this.turns, L = [n > 3 ? `LOOKED BACK ${n} TIMES` : 'YOU DO NOT LOOK BACK', 'LOOK BACK NOW']; this.snd('beep_soft', { gain: 0.5, rate: 1.3 }); this.lie = { line: L[0] }; const y = this.p.yaw; this.at(3, () => { if (this.lie) { this.lie = { line: L[1], lamp: true }; this.snd('beep_soft', { gain: 0.5, rate: 1.3 }); } });
+    let t = 0; this.plays.push(dt => { t += dt; const back = t > 3 && Math.cos(this.p.yaw - y) < -0.3; if (back || t > 8) { this.lie = { line: back ? 'NOT THERE. THE OTHER WAY' : 'TOO LATE' }; if (back) this.at(0.5, () => { const q = this.D.back(1.6); this.snd('dark_breath', { pos: V(q.x, 1.5, q.z), gain: 0.9 }); }); else this.snd('step_other', { pos: this.D.back(2.5), gain: 0.9 }); this.at(2.2, () => { this.lie = null; }); return false; } return true; }); return 11; }
+
+  // ---------- your chair ----------
+  seat() {
+    const { D, W } = this, l = W.lamps.reduce((a, b) => (Math.hypot(b.x - P.START.x, b.z - P.START.z) < Math.hypot(a.x - P.START.x, a.z - P.START.z) ? b : a)), m = this.man(P.START.x, P.START.z - 0.05, Math.PI, -0.44); if (!m) return false; let T = 0, seen = 0; W.chairs?.[P.MINE]?.move(P.START.x, P.START.z + 0.1, Math.PI); W.light(l.n, 0.55, { rate: 10 }); this.snd('panel_on', { pos: V(l.x, l.y, l.z), gain: 0.9 }); this.snd('type', { pos: V(P.START.x, 0.8, P.START.z), gain: 1.2 }); D.zones[l.zone].hold = true;
+    this.plays.push(dt => { T += dt; if (Math.random() < dt * 4 && T < 30) this.snd('type', { pos: V(P.START.x, 0.8, P.START.z), gain: 0.9 }); if (D.sees(P.START.x, 1.05, P.START.z, 0.75)) seen += dt; const d = D.far(P.START); if (d > 4.4 && T < 40 && D.fear.state !== 'hunt' && !(seen > 6)) return true;
+      // it stops typing. Then the lamp
+      this.at(0.9, () => { W.light(l.n, 0, { rate: 40 }); D.zones[l.zone].hold = false; this.snd('panel_off', { pos: V(l.x, l.y, l.z), gain: 1 }); }); this.at(1.2, () => { m.visible = false; const c = W.chairs?.[P.MINE]; if (c) c.move(c.x, c.z, D.faceMe(c)); this.snd('chair_creak', { pos: V(P.START.x, 0.6, P.START.z), gain: 0.9 }); }); if (seen > 0.5) this.at(3.4, () => D.say('Your chair is warm.', 3)); return false; }); return 8;
+  }
+
+  // ---------- the plan of the floor ----------
+  screen() { const D = this.D, p = this.p.pos; return (this.W.monitors || []).filter(m => m && m.n < 24 && m.n !== P.MINE && !(m.k > 0.01) && D.far(m) > 1.2 && D.far(m) < 5 && Math.sin(m.yaw) * (p.x - m.x) + Math.cos(m.yaw) * (p.z - m.z) > 0.8 && D.sees(m.x, m.y, m.z, 0.75)).sort((a, b) => D.far(a) - D.far(b))[0]; }
+  plan() {
+    const { D, W, p } = this, m = this.screen(), far = p.pos.x < 13 ? { x: 24, z: 15 } : { x: 2.6, z: 12.4 }, way = W.path(far.x, far.z, p.pos.x, p.pos.z); if (!m || !way) return false; const M = this.map; let T = 0, i = 1, look = 0, q = null, next = 0; m.show(M.t).on(0.95); this.snd('beep_soft', { pos: V(m.x, m.y, m.z), gain: 0.6 });
+    this.plays.push(dt => {
+      T += dt; const lost = D.far(m) > 7 || D.fear.state === 'hunt'; if (D.sees(m.x, m.y, m.z, 0.8)) look += dt; if (look > 2.6 && !q) { q = { ...way[0] }; this.snd('beep_soft', { pos: V(m.x, m.y, m.z), gain: 0.7, rate: 0.7 }); }
+      if (q) { let s = 3.4 * dt; while (s > 0 && way[i]) { const dx = way[i].x - q.x, dz = way[i].z - q.z, l = Math.hypot(dx, dz); if (l < s) { q.x = way[i].x; q.z = way[i].z; i++; s -= l; } else { q.x += dx / l * s; q.z += dz / l * s; s = 0; } } }
+      const here = q && (Math.hypot(q.x - p.pos.x, q.z - p.pos.z) < 1.1 || !way[i]); if ((next -= dt) < 0) { next = 0.2; draw(M, p.pos, p.yaw, q, T); } if (!lost && !here && T < 26) return true;
+      if (here && !lost) { this.mark('it is beside you'); this.at(0.7, () => { m.show(null).on(0); this.snd('panel_off', { pos: V(m.x, m.y, m.z), gain: 0.5 }); }); this.at(1.7, () => { const b = D.back(1.4); this.snd('step_other', { pos: b, gain: 1 }); }); } else m.show(null).on(0); return false; }); return 16;
+  }
+
+  // ---------- going home ----------
+  // From the chair to the lift nothing hunts, and nothing has happened yet. The floor lets you know that it has seen you get up, a little closer each time
+  homing(dt) {
+    const { D, p, W } = this, H = this.home; if (D.G.phase !== 'floor' || D.step !== 'home') return; if (!H) { this.home = { t: 0, s: 0, cor: 0, lob: 0 }; return; } H.t += dt;
+    if (H.s === 0 && D.far(P.START) > 3.2) { H.s = 1; this.mark('home: your keys'); [0, 0.21, 0.5, 1.5].forEach(t => this.at(t, () => this.snd('type', { pos: V(P.SCREEN.x, 0.8, P.SCREEN.z), gain: 1.3 }))); this.at(0.3, () => { D.talk.show(['Did you forget', 'something?']); D.talk.wall = 14; }); }
+    if (D.here('corridor')) { H.cor += dt; if (H.s === 1 && H.cor > 0.8) { H.s = 2; this.mark('home: a lamp ahead of you'); D.wake(p.pos.x < 14 ? 'corrL' : 'corrW'); this.at(2.2, () => this.snd('step_other', { pos: V(p.pos.x < 14 ? 23 : 3, 0, 12.4), gain: 1.1 })); this.at(2.9, () => this.snd('step_other', { pos: V(p.pos.x < 14 ? 23.4 : 2.6, 0, 13.6), gain: 0.8 })); this.at(5.4, () => this.snd('door_office_close', { pos: V(24, 1, 11.5), gain: 0.7 })); } }
+    // Somebody gets up from your chair, and comes the way you came, step for step. It stands still while you look at where it is, and there is nobody there
+    const w = H.way ||= [], l = w.at(-1); if (H.s < 3 && (!l || D.far(l) > 0.62)) w.push({ x: p.pos.x, z: p.pos.z }); if (D.here('lobby') && H.s < 3) { H.s = 3; this.mark('home: somebody gets up'); this.snd('chair_roll', { pos: V(P.START.x, 0.5, P.START.z), gain: 1.6 }); let i = 0, T = -1.6; const more = [{ x: 22.7, z: 14.6 }, { x: 21.9, z: 16.4 }, { x: 21.2, z: 18 }];
+      this.plays.push(dt => { T += dt; if (T < 0.44) return true; const q = w[i] || more[i - w.length]; if (!q || D.step !== 'home') return false; if (D.sees(q.x, 1.2, q.z, 0.6)) return true; if (D.far(q) < 1.6) return true; T = 0; i++; this.snd('step_other', { pos: V(q.x, 0, q.z), gain: 1.25 }); return true; }); }
+  }
+  // on the way down: the floors go by as they should, and then there is one too many
+  down() { const L = this.W.doors.lift1; ['6', '5', '4', '3', '2'].forEach((f, i) => this.at(3.2 + i * 1.05, () => { L.show?.(f); this.snd('party_click', { gain: 0.25 }); })); this.at(10.9, () => { this.mark('home: a knock'); for (let i = 0; i < 3; i++) this.at(i * 0.62, () => this.snd('doctor_knock', { pos: V(21.15, 1.5, 19), gain: 1.2, rate: 0.75 })); }); this.at(13.4, () => { L.show?.('7'); this.D.say('Between the floors, somebody knocked.', 3); }); }
+
+  // ---------- the warm kitchen ----------
+  // Once a night there is a place where nothing comes. It is true: while you are in there the night waits, for half a minute. And then it is taken from you
+  resting(dt) {
+    const { D, W, G } = this, R = this.R; if (G.phase !== 's2' || D.returned !== 2) return;
+    if (!R) { if (!D.here('kitchen') || D.used.has('rest')) return; this.R = { t: 0, s: 0, lamp: !D.owned() }; if (D.fear.state === 'hunt') D.fear.calm(); D.used.add('rest'); this.mark('rest'); this.hold = 24; D.beatT = 30; const l = W.lamps.find(q => q.zone === 'kitchen'); this.R.l = l; D.turn([['quiet', 26], ['omen', 0.8], ['quiet', 5], ['hunt', 0.48, 45], ['quiet', 17], ['omen', 0.8]]);
+      if (this.R.lamp) { l.lost = l.weak = false; W.light(l.n, 0.95, { rate: 5 }); D.zones.kitchen.on = true; D.zones.kitchen.hold = true; this.snd('panel_on', { pos: V(l.x, l.y, l.z), gain: 0.5 }); } this.snd('fridge', { pos: V(5, 1, 18.6), gain: 0.01 }); G.audio.alive?.(4); this.at(2.2, () => { if (D.here('kitchen')) D.say('It is warm in here. The coffee is fresh.', 3.5); }); return; }
+    if (R.s > 1) return; R.t += dt; const inside = D.here('kitchen'); if (R.s === 0) D.fear.pressure = Math.min(D.fear.pressure, 0.3);
+    if (R.s === 0 && (R.t > 21 || !inside && R.t > 5)) { R.s = 2; this.mark('rest is over'); D.zones.kitchen.hold = false; this.hold = 7; const q = inside ? D.back(1.8) : V(3, 1, 15);
+      // a cup is put down, behind you. Then the hum you had stopped hearing stops
+      this.snd('give_tray', { pos: V(q.x, 0.9, q.z), gain: 0.8, rate: 1.5 }); this.at(1.5, () => { G.audio.hush(5); }); this.at(2.6, () => { if (inside) D.say('There are two cups now.', 3); }); this.at(4.6, () => { if (R.lamp && !D.owned()) { W.light(R.l.n, 0, { rate: 40 }); R.l.lost = true; } this.snd('panel_die', { pos: V(R.l.x, R.l.y, R.l.z), gain: 0.9 }); }); }
+  }
+
+  // ---------- the tray ----------
+  // The second time the lamp dips the chairs of the open office have come to the glass. They stand in a row and look in
+  given(n) {
+    if (n !== 2 || this.D.used.has('row')) return; const D = this.D, L = (this.W.chairs || []).filter(c => c.kind === 'task' && !c.hidden && c.n !== P.MINE && D.far(c) > 3).sort((a, b) => Math.hypot(a.x - 16, a.z - 2) - Math.hypot(b.x - 16, b.z - 2)).slice(0, 4); if (L.length < 4) return;
+    this.at(1.5, () => { D.used.add('row'); L.forEach((c, i) => c.move(16.35, 1.15 + i * 0.78, Math.PI / 2)); this.mark('row'); this.snd('eyes_chair', { pos: V(16.2, 0.5, 2.3), gain: 1 }); });
+  }
+  // Your interview goes on without you. What is said through the door is what you said, until they come to a question that you were not asked
+  door() { const D = this.D, a = this.own().slice().sort(() => Math.random() - 0.5).slice(0, 2), q = V(19.3, 1.3, 2.3), say = (t, x) => this.at(t, () => { if (D.occ?.s === 'wait' || D.dead) { this.snd('dark_whisper', { pos: q, gain: 0.8, rate: 0.8 }); D.say(x, 2.7); } }); a.forEach((x, i) => say(0.4 + i * 2.9, `“${esc(x.short)}?” “${esc(x.say)}.”`)); say(6.3, '“And who is outside the door?”'); }
+
+  // ---------- the signature ----------
+  // Three things are back, and the door by the lifts is still a wall. One thing is left: your own desk, on the floor as it is now, and then the copier, which takes its time, the tray, and then the lifts
+  sign() {
+    const D = this.D; this.S = { s: 'go', t: 0, k: 0, lines: 0, on: false, lost: 0, try: 3 }; D.step = 'sign'; D.goal('Sign out.', 'Your own desk. The form is still open.'); D.talk.show(['One thing is', 'left to sign.']); D.talk.wall = 900; this.snd('beep_soft', { pos: V(P.SCREEN.x, 1, P.SCREEN.z), gain: 1.6 }); D.turn([['quiet', 15], ['omen', 0.8], ['quiet', 9], ['hunt', 0.55, 45], ['quiet', 15], ['omen', 0.9], ['quiet', 9]]);
+  }
+  offer(add) {
+    const S = this.S, D = this.D; if (!S) return; if (S.s === 'go' && D.step === 'sign') add(P.SCREEN.x, 1.06, P.SCREEN.z, 2.1, 'Sign out', () => this.write(), 0.6);
+    if (S.s === 'copy' && S.t > PRINT + 0.5) { const c = this.W.copier?.pos || V(16.6, 0.9, 7.65); add(c.x, 0.85, c.z, 1.9, 'Take your copy', () => this.takeCopy(), 0.6); }
+    if (S.s === 'lay') { const t = this.W.tray.pos; add(t.x, t.y, t.z, 1.8, 'Lay it in the tray', () => this.lay(), 0.7); }
+  }
+  write() { const S = this.S, D = this.D, a = this.own(); S.s = 'write'; S.t = 0; this.mark('signing'); this.snd('type', { gain: 1 }); D.goal('Stay until it is signed.'); const pickd = a.slice().sort(() => Math.random() - 0.5).slice(0, 2);
+    S.text = [['Your answers stand.', 'Please confirm.'], ...pickd.map(x => [`${x.short}:`, `${x.say}.`]), ['You looked behind you', this.turns > 1 ? `${this.turns} times.` : 'too seldom.'], ['Please do not', 'look now.'], ['Signed.', 'Your copy is printing.']]; S.shown = -1; }
+  signing(dt) {
+    const S = this.S, { D, W } = this; if (!S || D.G.phase !== 's3') return; S.t += dt; const I = D.talk, hunted = D.fear.state === 'hunt';
+    if (S.s === 'go' || S.s === 'write' && D.far(P.START) > 2.3) { if (S.s === 'go' && (S.try -= dt) < 0) { S.try = 4; S.lost = W.path(this.p.pos.x, this.p.pos.z, P.START.x, P.START.z + 0.4) || D.far(P.START) < 2.5 ? 0 : S.lost + 4; if (S.lost > 24 || S.t > 420) { this.mark('it signed itself'); this.write(); S.k = 1; D.say('The form has signed itself.', 3.5); } } }
+    if (S.s !== 'write') return; const near = D.far(P.START) < 1.9 || S.k >= 1; S.on = near && !hunted && S.k < 1;
+    if (near) { S.k = Math.min(1, S.k + dt / 22); if (S.away) { S.away = 0; S.shown = -1; } const i = Math.min(S.text.length - 1, Math.floor(S.k * (S.text.length - 1) + 1e-6)); if (i !== S.shown) { S.shown = i; I.show(S.text[i]); I.wall = 900; this.snd('beep_soft', { pos: V(P.SCREEN.x, 1, P.SCREEN.z), gain: 0.5 }); this.cue(i); } } else if (!S.away && D.far(P.START) > 2.3) { S.away = 1; I.show(['Please', 'come back.']); I.wall = 900; this.snd('beep_bad', { pos: V(P.SCREEN.x, 1, P.SCREEN.z), gain: 1 }); }
+    if (S.k >= 1 && S.s === 'write') { S.s = 'copy'; S.t = 0; S.on = false; D.step = 'copy'; this.at(2.5, () => { I.wall = 3; }); this.sheet(); W.copier?.print(this.copy.t, PRINT); D.goal('Take your copy.', 'The copier, by the passage. It is not quick.'); D.turn([['quiet', 11], ['hunt', 0.6, 40], ['quiet', 14], ['omen', 0.8], ['quiet', 10], ['hunt', 0.66, 45], ['quiet', 14]]); this.mark('signed'); }
+  }
+  // what happens on the floor behind you while you stand there. It is heard, never shown, until you do what you were asked not to
+  cue(i) {
+    const { D, W } = this, back = V(P.START.x, 0.6, P.START.z + 4); if (i === 1) this.snd('eyes_chair', { pos: V(3.4, 0.5, 8), gain: 0.9 }); if (i === 2) this.snd('chair_roll', { pos: V(13, 0.5, 6), gain: 0.9 }); if (i === 3) { this.snd('step_other', { pos: back, gain: 0.9 }); this.at(0.8, () => this.snd('step_other', { pos: V(P.START.x, 0, P.START.z + 3), gain: 0.9 })); }
+    if (i === 4) { D.G.audio.hush(4); const L = (W.chairs || []).filter(c => c.kind === 'task' && !c.hidden && c.n !== P.MINE); this.plays.push(() => { for (const c of L) if (!c.turned && !D.sees(c.x, 0.8, c.z, 0.35)) { c.turned = true; c.move(c.x, c.z, D.faceMe(c)); } return this.S.s === 'write'; }); this.at(1.4, () => this.snd('dark_breath', { pos: V(P.START.x + 0.5, 1.5, P.START.z + 1), gain: 0.8 })); const y = this.p.yaw; this.plays.push(() => { if (Math.cos(this.p.yaw - y) < 0) { this.mark('looked anyway'); this.at(0.8, () => D.say('They had all turned round to see.', 3)); return false; } return this.S.s === 'write'; }); }
+  }
+  sheet() { const D = this.D, q = this.copy, g = q.g; g.fillStyle = '#dcdad0'; g.fillRect(0, 0, 420, 594); g.fillStyle = '#23272a'; g.font = `600 25px ${F}`; g.fillText('EXIT INTERVIEW, COPY', 28, 62); g.fillRect(28, 78, 364, 3); g.font = `400 20px ${F}`; this.own().slice(0, 9).forEach((a, i) => g.fillText(`${a.short}: ${a.say}`.slice(0, 36), 28, 124 + i * 32)); g.font = `italic 34px "Snell Roundhand",Georgia,serif`; g.fillText('X', 40, 480); g.fillRect(28, 496, 300, 2); g.font = `400 17px ${F}`; g.fillText(`Signed ${D.stamp()}`, 28, 526); q.t.needsUpdate = true; }
+  takeCopy() { const D = this.D; if (this.W.copier?.sheet) this.W.copier.sheet.visible = false; this.snd('paper', { gain: 1 }); this.mark('took the copy'); D.say(`Signed ${D.stamp()}. It is your signature. You did not write it.`, 5); this.carry(true); }
+  // back to the tray with it. What you had laid there has been fetched
+  carry(now) { const D = this.D; this.S = { s: 'lay', t: 0 }; D.step = 'lay'; this.W.tray.empty?.(); D.goal('Lay it in the tray.', 'Form 7-C, the interview room.'); D.G.ui.kit('<b>Your copy</b>'); if (now) D.keep('s3', { copy: true }); D.turn([['quiet', 13], ['omen', 0.9], ['quiet', 9], ['hunt', 0.6, 45], ['quiet', 14]], true); }
+  lay() { const D = this.D; this.S = null; this.snd('give_tray', { pos: this.W.tray.pos, gain: 1 }); this.mark('laid it in the tray'); D.fear.calm(); D.step = 'wait'; D.goal(''); D.G.ui.kit(''); D.turn([['quiet', 30]]); this.at(1.2, () => D.say('The tray was empty. Somebody has fetched the rest.', 4)); this.at(1.6, () => this.snd('breaker', { pos: V(17.5, 1.5, 16), gain: 1.2 })); this.at(5, () => D.free()); }
+  // The clock runs backwards for the last seconds before something is let loose. The first time it is said
+  warn(secs) { if (this.back || this.lie) return; this.back = { t: 0, left: secs }; this.mark('the clock runs backwards'); this.snd('o_tick', { gain: 1 }); for (let i = 1; i < secs; i++) this.at(i, () => { if (this.back) this.snd('o_tick', { gain: 0.8 }); }); if (!this.toldBack) { this.toldBack = true; this.at(1.2, () => this.D.say('The clock in your picture runs backwards.', 3)); } }
+}
+
+// the floor from above: walls, you, and whoever else
+function draw({ g, t }, me, yaw, q, T) {
+  const K = 21, ox = 46, oy = 58, X = x => ox + x * K, Z = z => oy + z * K * 0.72 + 0; g.fillStyle = '#0d1a1c'; g.fillRect(0, 0, 640, 384); g.fillStyle = '#9fc3bd'; g.font = `600 22px ${F}`; g.fillText('Floor 7', 46, 36);
+  g.strokeStyle = '#4d7370'; g.lineWidth = 2.5; for (const w of P.WALLS) { if (w.id.startsWith('exit')) continue; let u = w.u0; const line = (a, b) => { g.beginPath(); if (w.axis === 'x') { g.moveTo(X(a), Z(w.at)); g.lineTo(X(b), Z(w.at)); } else { g.moveTo(X(w.at), Z(a)); g.lineTo(X(w.at), Z(b)); } g.stroke(); }; for (const o of w.open.filter(o => o.kind === 'gap' || o.kind === 'door').sort((a, b) => a.u0 - b.u0)) { if (o.id === 'last') continue; line(u, o.u0); u = o.u1; } line(u, w.u1); }
+  g.fillStyle = '#1d3435'; for (const d of P.DESKS) g.fillRect(X(d.x) - 15, Z(d.z) - 5, 30, 10); const x = X(me.x), y = Z(me.z); g.fillStyle = '#d9f4ea'; g.beginPath(); g.arc(x, y, 10, 0, 7); g.fill(); g.strokeStyle = '#d9f4ea'; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(yaw) * 17, y - Math.cos(yaw) * 17); g.stroke(); g.font = `500 17px ${F}`; g.fillText('You', x + 12, y - 9);
+  if (q) { g.fillStyle = '#ff6a48'; g.beginPath(); g.arc(X(q.x), Z(q.z), 10, 0, 7); g.fill(); } void T; t.needsUpdate = true;
+}
+// a small picture out of what the renderer gave: as bright as a cheap camera would make it, grey, with grain
+function develop(buf, w, h, stamp) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), d = g.createImageData(w, h), f = THREE.DataUtils.fromHalfFloat, L = new Float32Array(w * h); let sum = 0; for (let i = 0; i < w * h; i++) { const v = Math.min(4, f(buf[i * 4]) * 0.3 + f(buf[i * 4 + 1]) * 0.6 + f(buf[i * 4 + 2]) * 0.1) || 0; L[i] = v; sum += Math.log(1e-4 + v); }
+  const k = clamp(0.13 / Math.exp(sum / (w * h)), 0.5, 60); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = L[(h - 1 - y) * w + x] * k, q = Math.pow(v / (1 + v * 0.8), 0.46) * 255 + rnd(-11, 11), i = (y * w + x) * 4; d.data[i] = q * 1.02; d.data[i + 1] = q; d.data[i + 2] = q * 0.92; d.data[i + 3] = 255; } g.putImageData(d, 0, 0); void stamp; return c;
+}

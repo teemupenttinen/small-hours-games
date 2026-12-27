@@ -1,5 +1,5 @@
 // Two fears in one night. The main creature takes something over from the second fear, so that the night is a third thing: a hunted thing that is wet, a voice that has a tape inside.
-// A trait knows nothing of the main creature but what every fear keeps up (base.js: pos, yaw, head, state, active), so all 11 work with all 10 others. Each is a table of its own in ACT:
+// A trait knows nothing of the main creature but what every fear keeps up (base.js: pos, yaw, head, state, active), so all 13 work with all 12 others. Each is a table of its own in ACT:
 //   moved: it has gone one step more; waited: it stopped; hunt/calm: it is let loose, it withdraws; every: each frame. Each is also a warning that can be learnt, and has a small risk or a mercy. The rule of the main fear stays the rule.
 // Between the hunts the trait goes about by itself, far from you (stray()): lamps die one after the other two rooms away, a wheel squeaks past a door. There is nobody there, only what will be there later.
 // Nothing here is a danger by itself. The most it does is tell the main fear where you are (tellIt), never oftener than every few seconds, and only while it hunts.
@@ -22,6 +22,8 @@ export const TRAITS = {
   fake: { name: 'It stands about', line: 'Facilities have counted the cabinets. There is one fewer than yesterday.', know: 'That was not there before.' },
   call: { name: 'It has a voice', line: 'The voice was right in every way, except for where it came from.', know: 'It is never where the voice is.' },
   fall: { name: 'It is too heavy', line: 'The sixth floor reports dust. There is nobody on the sixth floor.', know: 'The cracked floor gives. Go round, or go low.' },
+  double: { name: 'It has your walk', line: 'Two people signed out tonight with the same name. One of them has your way of holding the pen.', know: 'It puts its feet where yours were. Do not go back the way you came.' },
+  hush: { name: 'It listens', line: 'The recording has a gap of six seconds. In it, somebody holds their breath, and it is not you.', know: 'When the room goes quiet, be quiet too.' },
 };
 const PAIR = `
 dark eyes|Night shift|Not the dark. That somebody is sitting in it, already facing you.
@@ -78,7 +80,30 @@ doctor call|Results|The clinic rings, and begins by asking whether you are sitti
 doctor fall|Counting back|Ten, nine, eight, and what is under seven.
 fake call|Impression|That it has practised being somebody you would open the door to.
 fake fall|Trapdoor|Of all the things in the room, the floor was the one you never checked.
-call fall|Stairwell|You call down to see who is there, and the answer takes too long to reach you.`;
+call fall|Stairwell|You call down to see who is there, and the answer takes too long to reach you.
+dark double|Mirror at night|Passing the hall mirror without the light on, and hearing only one of you stop.
+eyes double|Lookalike|That they are all looking at you, and are pleased with the other one.
+small double|Shed skin|Something has come out of it, and it has kept the shape.
+deep double|Reflection|The face in the water was there before you leaned over.
+tight double|Room for one|There is space for exactly one of you in here, and it was here first.
+hound double|Scent|The dog comes home, sniffs your hand, and goes to stand beside the other one.
+party double|Plus one|Everybody says how much fun you were last night. You were at home.
+doctor double|Mistaken identity|The bracelet has your name on it. The arm is not yours.
+fake double|Copy|It has practised on the furniture. Now it is good enough for people.
+call double|Your own number|You ring home from the train, and you answer.
+fall double|Somebody ahead|You watch yourself step off, and you know how it felt.
+dark hush|Holding your breath|Lying still in the dark so that it will think the bed is empty.
+eyes hush|Pin drop|The whole room waits for you to make the first sound.
+small hush|In the wall|It stops scratching whenever you stop breathing.
+deep hush|Under the surface|Down there nothing can be heard, except by what lives there.
+tight hush|Through the wall|An ear against the other side, exactly where your mouth is.
+hound hush|Pricked ears|It is asleep until you swallow.
+party hush|Hide and seek|Everybody has stopped giggling. Somebody is counting.
+doctor hush|Stethoscope|The cold disc on your back, and nobody holding it.
+fake hush|Listening post|You have told that chair everything.
+call hush|Open line|Nobody speaks. It only wants to hear the room you are in.
+fall hush|Down the shaft|You drop a coin, and wait, and something down there catches it.
+double hush|Echo|You say nothing, and it is repeated.`;
 // { 'dark eyes': { title, line } }, the names in the order of the interview
 export const PAIRS = Object.fromEntries(PAIR.trim().split('\n').map(l => { const [k, title, line] = l.split('|'); return [k, { title, line }]; }));
 export const pairOf = (a, b) => PAIRS[`${a} ${b}`] || PAIRS[`${b} ${a}`] || null;
@@ -396,5 +421,25 @@ const ACT = {
     star(B, x, z, s) { B.mark('star', x, B.ground, z, s, s, { yaw: rnd(0, 6), grow: 0.12 }); B.marks.push({ x, z, next: 0 }); if (B.marks.length > 50) B.marks.shift(); B.crumble(x, 0.05, z, 3, 0.2); if (B.far(x, z) < 15) { B.snd('blend_crack', { pos: V(x, 0, z), gain: 0.8 }, 'tight_crack'); B.at(rnd(1.6, 2.6), () => B.snd('blend_far', { pos: V(x, 0, z), gain: 0.7 })); } },
     waited(B, q) { if (B.firm(q.x, q.z) && !B.sunk()) ACT.fall.star(B, q.x, q.z, 1.7); },
     every(B, dt, t) { const p = B.G.player; if (p.moving < 0.25) return; for (const m of B.marks) if (m.next < t && Math.abs(m.x - p.pos.x) < 0.34 && Math.abs(m.z - p.pos.z) < 0.34) { m.next = t + 3; if (p.stance !== 'stand') { B.G.audio.play('chair_creak', { gain: 0.3, rate: 0.7 }); continue; } B.snd('blend_crack', { gain: 0.8, rate: 1.1 }, 'tight_crack'); p.kick?.(0.022, rnd(-0.01, 0.01), rnd(-0.012, 0.012)); B.crumble(m.x, 0.04, m.z, 4, 0.2); B.at(1.9, () => B.snd('blend_far', { pos: V(m.x, 0, m.z), gain: 0.9 })); B.tellIt(0.55); B.learn(); break; } },
+  },
+  // It has learnt to walk from you. Its step falls when yours does, one step late, and it keeps to where you have been: the way back is not yours any more
+  double: {
+    moved(B, q, dx, dz) { const M = B.mem; M.n = (M.n || 0) + 1; if (M.n % 2 || !B.firm(q.x, q.z) || B.sunk() || B.seen(q.x, 0.02, q.z, 4)) return; const s = M.n % 4 ? 1 : -1; B.mark('smear1', q.x - dz * 0.1 * s, B.ground, q.z + dx * 0.1 * s, 0.13, 0.31, { yaw: Math.atan2(dx, dz) + 0.1 * s, cover: 0.6, life: 80, wet: 0.4 }); },
+    every(B, dt, t, face) {
+      const p = B.G.player, q = B.q, M = B.mem, T = B.trail, l = T.at(-1), pos = p.pos; if (!l || Math.hypot(l.x - pos.x, l.z - pos.z) > 0.5) { T.push({ x: pos.x, z: pos.z, t }); if (T.length > 140) T.shift(); } if (!q.on || face) return;
+      // your step, and its step. When you stop it takes one more
+      const n = Math.floor((p.phase || 0) / Math.PI), walks = p.moving > 0.3; if (n !== M.step && walks || !walks && M.walks) { if (B.close < 16) B.at(walks ? 0.34 : 0.55, () => B.snd('step_other', { pos: V(q.x, 0, q.z), gain: q.real ? 0.95 : 0.6 })); } M.step = n; M.walks = walks;
+      if (!q.real) return; const back = p.moving > 0.3 && T.some(o => t - o.t > 9 && t - o.t < 45 && Math.hypot(o.x - pos.x, o.z - pos.z) < 0.4); M.on = clamp((M.on || 0) + (back ? dt : -dt * 0.7), 0, 3); if (M.on > 2.2 && B.tellIt(0.55)) { M.on = 0; const f = pos.x + Math.sin(p.yaw) * 1.6, g = pos.z + Math.cos(p.yaw) * 1.6; B.snd('step_other', { pos: V(f, 0, g), gain: 1 }); B.learn(); }
+    },
+  },
+  // It hears the room, so the room goes quiet for it. Six seconds: who is quiet as well is let off a little, once in a hunt. Who is not has said where they are
+  hush: {
+    hunt(B) { B.mem.mercy = false; }, end(B) { B.mem.q = 0; },
+    moved(B, q, dx, dz, gone) { const M = B.mem; if (gone - (M.last ?? -9) < 2.2) return; M.last = gone; if (B.firm(q.x, q.z)) B.crumble(q.x, H - 0.02, q.z, 2, 0.5); },
+    every(B, dt, t, face) {
+      const q = B.q, M = B.mem, p = B.G.player; if (face) { M.q = 0; return; } if (q.real && B.close < 8 && !(M.next > t)) { M.next = t + 17; M.q = 6; M.loud = 0; M.grace = 0.9; B.G.audio.hush?.(6.2, 0.05, 0.35); B.snd('hush_in', { pos: V(q.x, 1.5, q.z), gain: 0.9 }, 'dark_breath'); }
+      if (!(M.q > 0)) return; M.q -= dt; M.grace -= dt; B.lift('dread', 0.3 * ss(0, 1, M.q)); if (M.grace < 0 && p.noise > 0.22) M.loud += dt; if (M.loud > 0.12 && q.real) { M.q = 0; B.learn(); B.crumble(q.x, H - 0.02, q.z, 14, 0.4); B.snd('tight_knock', { pos: V(q.x, 1.4, q.z), gain: 0.7 }); B.tellIt(0.8); }
+      if (M.q <= 0) { B.lift('dread', 0); if (!(M.loud > 0.12) && q.real && !M.mercy) { M.mercy = true; B.learn(); B.main.hunt(Math.max(0.12, B.main.pressure * 0.65)); } }
+    },
   },
 };
