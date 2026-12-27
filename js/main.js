@@ -169,7 +169,7 @@ function frame(now) {
   if (G.manual) return; G.pad.update(dt, playing); if (!running) return;      // the menu answers a controller while a game loads, too
   const menu = !$('menu').hidden;
   if (playing) { step(dt); drawHud(); } else if (menu && G.phase === 'menu') { G.dt = dt; G.t += dt; G.director.attract(dt, G.t); } else if (!$('end').hidden) return;
-  renderer.info.reset(); G.pipe.render(menu && G.phase !== 'menu' ? 0.0001 : dt, G.t); keepLastFrame(dt); G.audio.update(dt, G);
+  G.director?.sane?.(); renderer.info.reset(); G.pipe.render(menu && G.phase !== 'menu' ? 0.0001 : dt, G.t); keepLastFrame(dt); G.audio.update(dt, G);
 }
 
 // Controllers. A browser may keep the sound off until somebody has clicked or pressed a key, and some do not count a controller's button: then the page asks for one, once.
