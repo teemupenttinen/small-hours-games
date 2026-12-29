@@ -91,7 +91,7 @@ Add `?mode=office` to start there, with `&cp=floor` (s1, s2, s3, exit) for a lat
 
 ## Make your own
 
-What was learnt while making these games is written down as two skills for Claude Code, in `.claude/skills/`. Whoever opens this repo with Claude Code has them; for another project, copy the folders. They can be read by people too.
+What was learnt while making these three games is written down as two skills for Claude Code, in `.claude/skills/`. Whoever opens this repo with Claude Code has them; for another project, copy the folders. They can be read by people too.
 
 - `fear-agent` what frightens and what does not, the shape of a nightmare, how to judge one, how to build with several agents, and the faults that really happened
 - `realism` light, camera, bodies, places and sound that pass for footage, and how to check that honestly

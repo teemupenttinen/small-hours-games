@@ -5,9 +5,15 @@ description: Design, build, judge and repair what frightens in a first-person ho
 
 # Fear agent
 
-How the thirteen nightmares of Exit Interview (`js/office/`) were made to work, written down so that the next game starts from there and not from nothing.
+What three games in this repo taught, written down so that the next one starts from there and not from nothing.
 
-What this rests on: dozens of whole nights played by a scripted player, and four circles of independent judges that looked at pictures from them. The judges were AI agents, and no person had listened to the sound or tested it on real hardware when this was written. Treat the rules as strong starting points, and let real players overrule them.
+| Game | Its kind of fear | Strongest in |
+|---|---|---|
+| Visiting Hours (`js/`) | home searched by something that thinks | a creature with a mind, hiding, attacks one can hear coming |
+| The Way Home (`js/woods/`) | one path, and something walks it with you | pacing, rules told as memories, first meetings that spare you |
+| Exit Interview (`js/office/`) | the building finds out what you fear | rules that turn round at the end, answers to obedience, mixing fears |
+
+**What this rests on.** Exit Interview: dozens of whole nights by a scripted player, and four circles of independent AI judges looking at pictures. The other two: read from their code and comments, which say what was intended, and not judged in the same way. No agent has heard the sound, and no real player's experience is in here yet. Treat the rules as strong starting points, and let real players overrule them.
 
 ## What frightens, in this order
 
@@ -18,6 +24,25 @@ What this rests on: dozens of whole nights played by a scripted player, and four
 5. **Only then a sudden thing**, seldom, and earned.
 
 Ask of every scene: What does the player expect now, and how is that used against them? What do they hear before they see? What do they half see? Is there ever a moment of real safety, so that it can be broken once? Does the third meeting go otherwise than the first?
+
+## Choose the kind of game first
+
+| If the player | Build on | Read |
+|---|---|---|
+| stays in one place they know | one creature that searches, noise, hiding, borders | `references/visiting-hours.md` |
+| has to get from here to there | a hunter with one clear sign, a curve along the way, a small deck of moments | `references/the-way-home.md`, `references/pacing.md` |
+| has errands in a place that changes | short hunts, rules that turn round, things that know the player | `references/case-studies.md` |
+
+## All three games do this
+- **Something that keeps time with the player and is one late when they stop.** Steps, bushes, a torch, a reflection.
+- **What stops says more than what starts.** Crickets, a bell, music, the air conditioning.
+- **The light gives out for a moment, and then something is no longer there**, or is nearer. Seldom.
+- **It leaves on its own feet.** Nothing vanishes in plain sight.
+- **The next night is not the last one.** The order changes, and what the player waits for may be missing.
+
+In two of them, and worth taking over:
+- **Loud shocks are counted**, kept over a minute apart, and left out in calm mode (Visiting Hours, The Way Home).
+- **It gets a little easier with each death in the same place**, and does not say so (The Way Home, Exit Interview).
 
 ## The shape of a fear
 
@@ -50,6 +75,17 @@ Own ideas only. Copy nothing from films or games. No gore, nothing sexual, no re
 - **What a careful player never meets does not exist.** Early on, all the best scenes fired only when the rule was broken. Give at least one near, harmless meeting per stage to those who obey.
 - **When the player obeys, the creature answers**, or the rule is a chore. Hold your breath, and the face in the wall turns its ear to you and slides nearer.
 - No rule before a fright, and no caption that explains what was just seen. Say a rule once or twice a night at most.
+
+- **One sign, one meaning.** For each creature a sound or a light that tells what the creature is doing, and never lies: the bell stops, so it is listening.
+- **The first meeting shows the rule and spares the player.** It runs at you, and past. From then on it is meant.
+- Tell a rule as a memory or a trace, not as an instruction. The plain wording can wait until the end card.
+- **Let a rule wear a little** once it is learnt: staring holds it, but not for ever. Give a sign when it stops holding.
+- Close the easy way out without a wall: whoever runs for long meets it ahead, whoever waits for long is passed by.
+
+**A creature that thinks** (when it shares a place with the player)
+- Its place is real all the time. If it is gone, it walked, so ears can be trusted.
+- It does more than hunt: watches and goes away, looks round a frame, pretends to leave, remembers where you hid.
+- Its senses are simple enough to be understood from being caught twice.
 
 **Sound and time**
 - **No metronomes.** One creature took 307 identical steps in a night. After the third they mean nothing. Three sounds, then 3 to 8 s of silence, with variants.
@@ -84,6 +120,8 @@ Own ideas only. Copy nothing from films or games. No gore, nothing sexual, no re
 
 ## Read when you need it
 
+- `references/pacing.md`: a director that guesses how afraid the player is and deals small moments to match. Numbers included.
+- `references/visiting-hours.md`, `references/the-way-home.md`: how the first two games frighten.
 - `references/judging.md`: how to judge, the marks, a ready prompt for an independent judge.
 - `references/swarm.md`: one agent per file, brief, shared files, machine queue, integration.
 - `references/faults.md`: faults that really happened and how each was found. Read it before calling anything done.

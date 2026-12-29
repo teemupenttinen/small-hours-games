@@ -42,6 +42,13 @@ Take a real body, life size, and let a wet sheet lie over it. Bake height, not c
 - Copying the player exactly, then half a second late, then no longer, is worse than any attack.
 - A machine-made rhythm is heard and seen at once. Vary length and pause.
 
+From the creature in Visiting Hours (`js/alien-body.js`):
+- One clock drives both feet, half a stride apart, and a planted foot keeps its place **and** its heading. In a run there is a moment with both in the air.
+- It has weight: it gathers speed instead of starting at full pace, and sets off with the foot that is further back.
+- After seconds of complete stillness, breath included, **one** joint goes, too fast, with a little overshoot, and the others follow late.
+- Nobody stands evenly: one shoulder hangs, the head sits a little off true.
+- A free hand trails along walls and frames, finger by finger. Touching the house makes it belong there.
+
 ## A test before it goes in
 1. Black on grey, 100 pixels high: what is it? If the answer takes longer than half a second, change the shape.
 2. In the game's real light at 6 m, 3 m and 1 m.
