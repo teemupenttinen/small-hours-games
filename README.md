@@ -99,3 +99,7 @@ What was learnt while making these games is written down as two skills for Claud
 ## Credits
 
 Furniture, props, plants and surface scans: [Poly Haven](https://polyhaven.com), CC0. [Three.js](https://threejs.org), MIT (`vendor/THREE-LICENSE`). The alien, the creatures of the forest and the office, hands, wallpaper and sound were made for these games.
+
+## License
+
+[MIT](LICENSE): use, change, share and sell it freely, as long as you keep the copyright notice. This covers the code and everything made for these games. The Poly Haven assets stay CC0, and Three.js keeps its own MIT license.
