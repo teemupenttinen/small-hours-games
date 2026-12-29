@@ -89,6 +89,13 @@ Add `?mode=office` to start there, with `&cp=floor` (s1, s2, s3, exit) for a lat
 
 `tools/office/` holds the scripts that made its bodies and prints, and `tools/office/test/` a player that plays whole nights in a headless browser: `node night.mjs dark deep - keeps` (it needs Playwright; `SEED=7` for another night, `breaks` for somebody who breaks the rule).
 
+## Make your own
+
+What was learnt while making these games is written down as two skills for Claude Code, in `.claude/skills/`. Whoever opens this repo with Claude Code has them; for another project, copy the folders. They can be read by people too.
+
+- `fear-agent` what frightens and what does not, the shape of a nightmare, how to judge one, how to build with several agents, and the faults that really happened
+- `realism` light, camera, bodies, places and sound that pass for footage, and how to check that honestly
+
 ## Credits
 
 Furniture, props, plants and surface scans: [Poly Haven](https://polyhaven.com), CC0. [Three.js](https://threejs.org), MIT (`vendor/THREE-LICENSE`). The alien, the creatures of the forest and the office, hands, wallpaper and sound were made for these games.
